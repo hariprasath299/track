@@ -891,6 +891,42 @@ when the fixtures are changed.
 **Reason:** a generator keeps eighteen hand-escaped stream files consistent.
 The tests read the generated files, so building and testing need no Python.
 
+## 2026-12-03: what the Phase 8 review changed (Phase 8)
+
+**Decision:**
+- **Error messages are complete on their own.** Several error types printed
+  their underlying cause in their own message and also exposed it as the
+  error's `source`. Printed with its chain, such an error showed the cause
+  twice (an unknown profile key printed the whole TOML error two times). The
+  field is now called `cause` and is not a `source`.
+- `unwrap`, `expect`, `panic!`: outside tests there is one, the `expect` on
+  the constant placeholder pattern in `tack-core/src/profile/mod.rs`, with a
+  comment saying why it cannot fail.
+- Skipped tests: there are none, and no test is marked `#[ignore]`.
+  Scenarios 11 and 34 have one file per platform, and every platform runs
+  its own.
+- Usage text says `tack`, not `tack.exe`.
+- The documentation was checked against the program: every profile example
+  in `docs/PROFILES.md` is accepted by `tack config validate`, the three
+  hook scripts in `docs/HOOKS.md` were run with sample input, every file and
+  function `docs/CODE-TOUR.md` names exists, and the README quickstart is a
+  test (`the_readme_quickstart_works_as_described`).
+- CI builds the release binary on Windows, Linux, and macOS and runs
+  `tack --version` from it.
+
+**Reason:** the items of section 6, Phase 8.
+
+## 2026-12-03: the release (Phase 8)
+
+**Decision:** version 0.1.0 is an annotated git tag, `v0.1.0`, whose message
+is the release notes in `RELEASE-NOTES.md`. No GitHub release object was
+created, because that needs an authenticated client and none is set up.
+Nothing is published to crates.io (the names `tack` and `tack-core` are
+taken there).
+
+**Reason:** section 6 asks for the tag and for release notes saying that the
+build is complete and that live API behaviour is unverified.
+
 ## Dependency log
 
 Versions checked on crates.io on the date given.

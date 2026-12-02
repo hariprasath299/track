@@ -1,6 +1,6 @@
 # tack: project state
 
-Last updated: 2026-12-03 by session 1 (Phase 7 gate passed, Phase 8 starting)
+Last updated: 2026-12-03 by session 1 (Phase 8 built locally, waiting on CI)
 
 ## Current phase
 Phase 8: hardening and documentation
@@ -18,11 +18,19 @@ Phase 8: hardening and documentation
 - [ ] Phase 9: live API check (optional, only when the owner asks)
 
 ## In progress
-Phase 8 has not been started. Next concrete step: write `docs/PROFILES.md`
-(every profile key, checked against `crates/tack-core/src/profile/mod.rs`),
-then `docs/HOOKS.md`, `docs/ARCHITECTURE.md`, `docs/CODE-TOUR.md`, and the
-final README. Then review every `unwrap`, every error message a user can
-see, and add a release build to CI.
+Phase 8 is done locally on Windows. Its gate is waiting on CI. Next concrete
+step: push and check the CI run, which now also builds the release binary on
+all three systems. When green: tick Phase 8, commit, tag `v0.1.0` with
+`RELEASE-NOTES.md` as its message, and push the tag.
+
+Phase 8 items:
+- [x] README: what tack is, install, quickstart with the scripted provider, connecting a real provider, the shell warning, the "unverified" notice
+- [x] `docs/PROFILES.md` and `docs/HOOKS.md` (three worked examples)
+- [x] `docs/ARCHITECTURE.md` and `docs/CODE-TOUR.md`
+- [x] Review of every `unwrap`, every error message a user can see, every skipped test (see "what the Phase 8 review changed" in DECISIONS.md)
+- [x] Release build added to CI for Windows, Linux, and macOS
+- [ ] CI green
+- [ ] Tag `v0.1.0`
 
 ## Scenario status
 Passing (Windows and Linux, CI): 1 to 40
@@ -33,27 +41,45 @@ Scenarios 11 and 34 each have a Unix file and a Windows file. One extra file,
 `x1-...`, is not one of the forty (see DECISIONS.md).
 
 ## Known gaps
-- No skipped or ignored tests. Scenarios 11 and 34 have one file per platform (see DECISIONS.md), so each platform runs its own variant and prints `skip` for the other.
-- **Open question for the owner:** an untrusted project's profile can still loosen permissions (for example `default = "allow"`). Section 5.2 only covers hooks and custom tools. See "a gap in the trust model" in DECISIONS.md.
-- **The loop that drives a real terminal has never been run by a test** (`tack_tui::app::run`: raw mode, the key-reading thread, resizing). Everything it calls is tested without a terminal. Nobody has yet looked at the interface in a real terminal: the owner should try `tack --script crates/tack-cli/tests/fixtures/hello.toml` in a folder holding `notes.txt`.
-- **Unverified against live APIs:** the Anthropic adapter and the OpenAI-compatible adapter. They follow the documentation listed in DECISIONS.md and are tested only against the mock server with fixtures written from that documentation. Likeliest places to be wrong: how Claude models react when thinking blocks are removed after compaction; whether every endpoint accepts the top-level `cache_control`; what local "compatible" servers really send.
+
+### Never run against the real thing
+- **The Anthropic adapter and the OpenAI-compatible adapter are unverified against live APIs.** They follow the documentation listed in DECISIONS.md and are tested only against the mock server, with fixtures written from that documentation. Likeliest places to be wrong: how Claude models react when thinking blocks are removed after compaction or a profile switch; whether every endpoint accepts the top-level `cache_control`; what local "compatible" servers really send.
+- **The Tavily search adapter is unverified against the live API**, for the same reason.
+- **The loop that drives a real terminal has never been run by a test** (`tack_tui::app::run`: raw mode, the key-reading thread, resizing). Everything it calls is tested without a terminal. Nobody has yet looked at the interface in a real terminal. To try it: the quickstart in the README.
+- `web_fetch` has never fetched a real page from the internet in a test. Its tests use the mock server on the loopback address, with `allow_private_addresses` on. The address checks are tested with it off.
+- macOS is only built in CI (debug and release), never tested. The Unix code paths are tested on Linux.
+- The example hooks written by `tack init` and shown in `docs/HOOKS.md` are Python scripts. They were run by hand with sample input on 2026-12-03, and no automated test runs them. The hook protocol itself is tested with the helper program.
+- Ctrl+C in `tack run` is wired to cancellation but has no automated test. Cancellation itself is covered by scenario 34 and a unit test.
+
+### Open question for the owner
+- An untrusted project's profile can still loosen permissions (for example `default = "allow"`). Section 5.2 only puts hooks and custom tools behind trust. See "a gap in the trust model" in DECISIONS.md. The README and `docs/PROFILES.md` warn about it.
+
+### Limits of what was built
 - A model call that fails after part of the reply has arrived is not retried and ends the run.
 - A refusal by the model ends the run with a message. Anthropic's server-side fallback to another model is not enabled.
-- **Unverified against a live API:** the Tavily search adapter. It follows Tavily's documentation and is tested only against the mock server.
-- `web_fetch` has never fetched a real page from the internet in a test: its tests use the mock server on the loopback address, with `allow_private_addresses` on. The address checks themselves are tested with it off.
-- Building on Linux needs OpenSSL's development files (see "TLS for the HTTP client" in DECISIONS.md).
-- The interface wraps text by counting characters, so wide characters (CJK, emoji) can overrun a line.
-- A message typed while the agent is working is refused, not queued.
-- Undo checkpoints and approvals "for this session" are kept in memory and are not restored when a session is resumed.
-- Key redaction replaces exact matches of the key's value. A key that a command prints in another form (reversed, base64) is not caught; commands do not get the key variables in the first place.
-- Dates and times (system prompt, session ids, `sessions list`) are in UTC.
-- Ctrl+C in `tack run` is wired to cancellation but has no automated test. Cancellation itself is covered by scenario 34 and a unit test.
-- Killing a process tree on Windows misses a grandchild whose parent has already exited (limit of `taskkill /T`, noted in `process.rs`).
+- The system prompt is fixed when a session's first request is made, so the date in it does not change during a long session, and a changed `AGENTS.md` is picked up only by a new session or a profile switch.
+- Not restored when a session is resumed: undo checkpoints, approvals given "for this session", and the record of which files the model has read (it must read a file again before editing it).
+- `--trust-project` trusts for one run and records nothing. Only the full-screen interface's trust dialog records trust.
+- A message typed in the interface while the agent is working is refused, not queued.
+- The interface wraps text by counting characters, so wide characters (CJK, emoji) can overrun a line. Ctrl+O opens or closes all tool cards at once, not one.
+- Permission rules: a `command` pattern ending in `*` also matches whatever a shell lets follow (`git status*` matches `git status; rm -rf .`), and a `path` rule covers only the tool it names. Both are documented.
+- File tools check a path and then use it. A symlink swapped in between is not caught (noted in `workspace.rs`). The shell tool is not confined at all, by design.
+- Key redaction replaces exact matches of the key's value. A key printed in another form (reversed, base64) is not caught; commands tack starts do not get the key variables in the first place.
+- Killing a process tree on Windows misses a grandchild whose parent has already exited (a limit of `taskkill /T`, noted in `process.rs`).
+- File tools, `glob`, and `grep` do blocking I/O on the async thread (noted in `tools/mod.rs`).
 - Shell output from Windows PowerShell 5 that is not UTF-8 is shown with replacement characters.
-- The example hooks from `tack init` are Python scripts and are not run by any test. The starter profile is validated by a test.
-- macOS is only built in CI, never tested. The Unix code paths are tested on Linux.
-- CI status is read through the public GitHub REST API because the `gh` CLI is not installed locally. Unauthenticated, that API allows 60 requests an hour, so poll it sparingly (once a minute or slower).
-- The local Linux lint from Windows (`cargo clippy --target x86_64-unknown-linux-gnu`) stopped working in Phase 5, because the OpenSSL bindings cannot be built for Linux on Windows. The Unix code paths are now checked only by CI.
+- Dates and times (system prompt, session ids, `sessions list`) are in UTC.
+- Building on Linux needs OpenSSL's development files (see "TLS for the HTTP client" in DECISIONS.md).
+- The crate name `tack-core` is taken on crates.io, so nothing can be published without renaming it.
+
+### Tests
+- No test is skipped or marked `#[ignore]`. Scenarios 11 and 34 have one file per platform (see DECISIONS.md), so each platform runs its own variant and prints `skip` for the other.
+- One scenario file, `x1-...`, is not one of the forty.
+
+### Working on this repository
+- CI status is read through the public GitHub REST API because the `gh` CLI is not installed locally. Unauthenticated, that API allows 60 requests an hour, so poll it no more than once a minute.
+- The Linux code paths cannot be linted from Windows since Phase 5, because the OpenSSL bindings cannot be built for Linux there. They are checked only by CI.
+- No GitHub release object exists for `v0.1.0`, only the tag. Creating one needs an authenticated client.
 
 ## Last gate result
 Phase 7, 2026-12-03. Passed:
