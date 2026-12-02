@@ -315,6 +315,150 @@ needs it (Phase 6).
 
 **Reason:** without any allowed tool `tack run` could do nothing at all.
 
+## 2026-12-03: where a profile's defaults come from (Phase 3)
+
+**Decision:** the default of every setting is defined once, in code
+(`Default` for each section in `tack-core::profile`). `profiles/default.toml`
+repeats every one of them, as a reference, and adds the built-in permission
+rules; a test fails if the file and the code disagree. A profile that is not
+named `default` and does not say `extends = "default"` starts from the code
+defaults, so it has no permission rules of its own.
+
+**Reason:** each layer file is checked by parsing it as a whole profile, which
+needs every setting to be optional. One source of defaults avoids a second
+list that can drift.
+
+## 2026-12-03: how layers and `extends` combine (Phase 3)
+
+**Decision:** for a profile name, the built-in, user, and project files of
+that name are merged in that order. If any of them sets `extends`, the
+highest layer that does decides the parent. The parent is loaded the same way
+(with all its own layers) and used as the starting point. Command-line flags
+are applied last, to the requested profile only. Arrays are replaced whole,
+so a project file that sets `permissions.rules` replaces the built-in rules.
+
+**Reason:** section 5.1 gives the merge rule and says to resolve `extends`
+first, without saying how it meets the layers. The starter profile written by
+`tack init` repeats the built-in rules because of the array rule.
+
+## 2026-12-03: unknown keys are reported per file (Phase 3)
+
+**Decision:** every layer file is parsed on its own before merging, with
+unknown keys rejected, so the error names the file. The wording is the TOML
+library's: ``unknown field `max_turn`, expected one of `max_turns`, ...``,
+with the line and column.
+
+**Reason:** after merging, the file a key came from is no longer known.
+
+## 2026-12-03: the scripted provider's script is a profile value (Phase 3)
+
+**Decision:** `[model] script = "<file>"` was added to the reference schema.
+`--script <FILE>` sets `model.provider = "scripted"` and `model.script` as a
+flag layer.
+
+**Reason:** follow-up to the Phase 1 decision. A profile that selects the
+scripted provider needs to be able to say what it replays.
+
+## 2026-12-03: workspace trust (Phase 3)
+
+**Decision:** the "relevant config" of section 5.2 is the `hooks` table and
+the `tools.custom` list of every project profile file used (including ones
+reached through `extends`). They are written out as TOML and hashed with
+SHA-256. Trust is recorded in `trusted.toml` in the user config folder as
+(workspace path, hash). When a project is not trusted the profile is loaded a
+second time with those parts removed from project files. `--trust-project`
+trusts for one run and records nothing. `tack config validate` checks the
+project's commands too, without running anything. Asking the user and
+recording the answer belongs to the TUI (Phase 6); the store's `remember`
+function exists and is tested.
+
+**Reason:** the hash must be cryptographic, or a hostile change could be
+crafted to keep a trusted hash, hence the `sha2` crate. Commands from the
+user's own profile and the built-in ones are always loaded.
+
+## 2026-12-03: a gap in the trust model, for the owner (Phase 3)
+
+**Decision:** built as specified, and recorded here as an open question.
+Section 5.2 protects against a cloned project *running commands on its own*.
+It does not cover a project profile that loosens permissions, for example
+`[permissions] default = "allow"`. With such a file an untrusted project
+makes tack run shell commands the model asks for without asking the user,
+and the model reads files from that same project.
+
+**Reason:** extending trust to permissions changes the specification, which
+is the owner's call. The simplest fix would be to ignore `permissions` from
+an untrusted project file (or to let it only tighten).
+
+## 2026-12-03: hook details (Phase 3)
+
+**Decision:**
+- Defaults: `match = "*"`, `timeout_secs = 30`, `on_error = "block"`.
+  `on_error` only has meaning for `pre_tool`.
+- `session_start` hooks run before the first model call of a session. What
+  they print goes into the system prompt, so it survives compaction.
+- `pre_tool` hooks run after the permission rules and before the user is
+  asked, as section 4 orders them. They do not run for a call that a rule
+  denied or whose input was invalid.
+- `post_tool` hooks run only if the tool itself ran. Their text is appended
+  to the result under `[post_tool hook feedback]` or `[post_tool hook error]`.
+  They do not change whether the result counts as an error.
+- `on_finish`: the first hook that exits with 2 sends the agent back, with
+  its standard error as a user message. After `max_finish_retries` such
+  returns in one run, the run finishes with a `Warning` event.
+- Every hook run produces a `HookRan` event. A front end shows the ones that
+  did not pass.
+- A hook's standard output and standard error are each limited to 30 000
+  bytes. Cancelling kills a running hook like a timeout does.
+
+**Reason:** section 5.4 fixes the exit codes and leaves these open.
+
+## 2026-12-03: custom tool details (Phase 3)
+
+**Decision:** `{param}` may appear anywhere inside an argument. An argument
+that mentions a parameter the model left out is dropped whole. A `{word}` in
+a command that is not a parameter is a validation error, which means a
+literal `{word}` cannot be written in a custom tool command. The result is
+reported like a shell command's (output, then the exit code). Custom tools
+are always available once defined; `tools.enabled` lists built-in tools only.
+
+**Reason:** dropping the argument keeps an optional `{filter}` from becoming
+an empty argument. Rejecting unknown placeholders catches typos.
+
+## 2026-12-03: smaller profile choices (Phase 3)
+
+**Decision:**
+- `prompt.system_file`: a relative path is relative to the workspace.
+- `loop.max_tool_calls_per_turn`: calls past the limit in one reply are not
+  run and get an error result telling the model to ask again.
+- `[web]` is parsed now and used from Phase 5. Until `web_fetch` exists,
+  `tools.enabled` defaults to the seven tools that do.
+- The user config folder is the platform's config directory (through the
+  `directories` crate) plus `tack`. The environment variable
+  `TACK_CONFIG_DIR` overrides it; the tests of the binary depend on that.
+- Session ids are the time in milliseconds plus the process id, until
+  Phase 4 decides what transcripts need.
+- `tack profiles list` was built now, with the rest of the profile commands.
+- The example hooks written by `tack init` are Python scripts.
+
+**Reason:** each is the simplest reading of a point the master prompt leaves
+open.
+
+## 2026-12-03: scenario runner changes (Phase 3)
+
+**Decision:** a scenario's `[profile]` table is now written to
+`.tack/profiles/default.toml` in the temporary workspace and loaded by the
+real profile loader, over the built-in `default` profile, with
+`[user_profile]` and `[flags]` as the other layers. Hooks and custom tools in
+scenarios run `tack-test-helper`, a small program in `tack-testkit`, written
+as `{helper}`. `expect.error_contains` became a list, so scenario 33 changed
+from a string to a one-item list. One file outside the forty,
+`x1-session-start-and-project-instructions.toml`, covers `session_start`,
+`AGENTS.md`, and `prompt.append`.
+
+**Reason:** scenarios now exercise the same loading path as `tack run`. No
+program that can exit with a chosen code, sleep, and echo its input exists on
+every platform, and hooks are run without a shell.
+
 ## Dependency log
 
 Versions checked on crates.io on the date given.
@@ -332,3 +476,5 @@ Versions checked on crates.io on the date given.
 | 2026-12-03 | `globset` | 0.4.22 | `tack-core` | Glob matching for `glob`, `grep`, and permission rules. **Not in the stack**: already a dependency of `ignore` |
 | 2026-12-03 | `regex` | 1.13.2 | `tack-core` | The `grep` tool. **Not in the stack**: the standard regex crate |
 | 2026-12-03 | `tempfile` | 3.27.0 | testkit, and tests of core and cli | Temporary workspaces. **Not in the stack**: never part of the `tack` binary |
+| 2026-12-03 | `sha2` | 0.11.3 | `tack-core` | Hash of a project's commands for workspace trust. **Not in the section 4 stack**: must be a cryptographic hash |
+| 2026-12-03 | `directories` | 6.0.0 | `tack-cli` | Finds the user config folder (suggested by section 5.1) |
