@@ -666,6 +666,92 @@ and refer to the server as `{server}`.
 easily, such as a stream cut off in the middle of an event. A hundred lines
 that tack controls will be extended then.
 
+## 2026-12-03: how the TUI is put together (Phase 6)
+
+**Decision:** `tack-tui` has three layers. `state` is plain data. `update`
+is one function, `update(&mut AppState, Msg) -> Vec<Effect>`: it changes the
+state and returns the things the runtime must do (start a run, cancel,
+answer a permission request, run a slash command). It does no I/O. `view`
+draws a state and reads nothing else. Around them, `worker` runs the agent
+in a background task and implements the core's `Frontend` trait by sending
+everything over a channel, and `app` carries out the effects and holds the
+loop for a real terminal. Terminal events are read on a plain thread and
+sent into the same loop.
+
+**Reason:** section 5.12 asks for a pure update function and rendering from
+state. Returning effects keeps "what should happen" testable without making
+it happen. The agent needs its own task so the screen stays live while it
+works.
+
+## 2026-12-03: what the core gained for the TUI (Phase 6)
+
+**Decision:** two additions to events, and three small functions.
+`AgentEvent::TodosChanged` carries the task list when the `todo` tool
+replaces it. `AgentEvent::TurnFinished` carries `context_tokens`, the
+estimated context size. `Agent::set_provider`, `Agent::session_id`, and
+`Agent::context_usage` let a front end switch model with the profile and
+fill its status bar. No UI knowledge went into the core.
+
+**Reason:** section 6 says that if the TUI needs something from the core, it
+gets an event.
+
+## 2026-12-03: TUI behaviour the master prompt leaves open (Phase 6)
+
+**Decision:**
+- Keys: Enter sends; Alt+Enter or Ctrl+J starts a new line; Up and Down walk
+  through earlier inputs while the input is one line; PgUp and PgDn scroll;
+  Ctrl+T shows or hides the task panel; Ctrl+O shows or hides the output of
+  *all* tool cards at once. In the permission dialog: `a` allow once, `s`
+  allow for this session, `d` or Esc deny. In the trust dialog: `t` trust,
+  `n` or Esc not now.
+- Ctrl+C while the agent works cancels the turn, and a second press quits.
+  While idle, the first press only says "press again to quit".
+- A message typed while the agent is working is not sent and not queued.
+- A failed, denied, or blocked tool call shows the first two lines of its
+  reason even when cards are collapsed.
+- `/clear` clears the screen. The conversation is kept.
+- `/sessions` lists sessions. Continuing one is done with `tack --resume`.
+- `/profile <name>` loads the profile, builds the provider it names, and
+  forgets approvals given "for this session".
+- The trust question is asked once at startup. "Trust" records the project
+  in the trust store and reloads the profile with its commands. "Not now"
+  records nothing, so the question comes back next time.
+- The status bar shows the folder's name, not its path, and the context as
+  a percentage of the size at which it is compacted. Facts are dropped from
+  the right when the bar is too narrow.
+- Below 70 columns the task panel is not drawn (the status bar still counts
+  the tasks) and dialogs take the full width.
+
+**Reason:** each is the simplest behaviour that meets section 5.12.
+
+## 2026-12-03: how the TUI is tested (Phase 6)
+
+**Decision:** snapshots are plain text files in
+`crates/tack-tui/tests/snapshots/`, compared by a small helper. A screen is
+drawn on ratatui's test backend and only its characters are kept, without
+colours. Session ids, times, and two token estimates are replaced by
+placeholders before comparing. `TACK_UPDATE_SNAPSHOTS=1` rewrites the files.
+Slash commands that need an agent, and the end-to-end session, run a real
+agent with the scripted provider in temporary folders and feed key presses
+to `App`, with no terminal.
+
+**Reason:** a comparison helper is twenty lines, against the `insta` crate
+and its tooling. Keeping only characters means every snapshot also shows
+that the screen is understandable without colour. **Not tested:** the loop
+that drives a real terminal (`app::run`: raw mode, the reader thread,
+resizing). It has never been run by an automated test.
+
+## 2026-12-03: ratatui without its default features (Phase 6)
+
+**Decision:** `ratatui` is built with only its `crossterm` feature, and
+crossterm is used through ratatui's re-export, not as a dependency of its
+own. Text is wrapped by tack's own function, which counts characters.
+
+**Reason:** the default features add a calendar widget and macros that tack
+does not use. One crossterm version cannot drift from the one ratatui was
+built for. Counting characters makes wide characters (CJK, emoji) overrun a
+line; noted in the code with the fix.
+
 ## Dependency log
 
 Versions checked on crates.io on the date given.
@@ -687,3 +773,4 @@ Versions checked on crates.io on the date given.
 | 2026-12-03 | `directories` | 6.0.0 | `tack-cli` | Finds the user config folder (suggested by section 5.1) |
 | 2026-12-03 | `reqwest` (feature `native-tls`, no defaults) | 0.13.5 | `tack-core` | HTTP for the web tools (in the section 4 stack) |
 | 2026-12-03 | `html2text` | 0.17.4 | `tack-core` | Turns fetched HTML into readable text. **Not in the stack**: parsing real-world HTML is subtle |
+| 2026-12-03 | `ratatui` (feature `crossterm`, no defaults) | 0.30.2 | `tack-tui` | The terminal interface (in the section 4 stack). Brings crossterm 0.29 |

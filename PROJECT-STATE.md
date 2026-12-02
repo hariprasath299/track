@@ -1,6 +1,6 @@
 # tack: project state
 
-Last updated: 2026-12-03 by session 1 (Phase 5 gate passed, Phase 6 not started)
+Last updated: 2026-12-03 by session 1 (Phase 6 built locally, waiting on CI)
 
 ## Current phase
 Phase 6: TUI
@@ -18,15 +18,26 @@ Phase 6: TUI
 - [ ] Phase 9: live API check (optional, only when the owner asks)
 
 ## In progress
-Phase 6 has not been started. Next concrete step: check the current versions
-and docs of `ratatui` and `crossterm`, then write the TUI state and its pure
-update function (`state + event -> state`) in `tack-tui`, with the first
-snapshot test (the transcript) on ratatui's test backend.
+Phase 6 is done locally on Windows. Its gate is waiting on CI. Next concrete
+step: push and check the CI run (poll the API no more than once a minute).
+When green, tick Phase 6 and start Phase 7: read the current Anthropic
+Messages and OpenAI Chat Completions streaming docs, record the URLs and the
+date, and extend the mock server to serve event streams.
 
-Things the TUI will need from the core that already exist: `Agent::compact`,
-`Agent::undo`, `Agent::set_profile`, `session::Store` (list, resume),
-`profile::trust::remember`, and `PermissionReply::AllowSession`. Still to add
-when the TUI needs it: an event for task list changes.
+Phase 6 items:
+- [x] State, pure update function, and rendering from state (`tack-tui`)
+- [x] Transcript, tool cards, diff view, permission dialog, trust dialog, task panel, status bar
+- [x] Slash commands: /help, /profile, /compact, /undo, /sessions, /config, /clear, /quit
+- [x] Ctrl+C cancels then quits; narrow terminals; nothing relies on colour alone
+- [x] `tack` starts the interface; `tack --resume[=id]`
+- [x] Snapshot tests for every item in the gate, and one end-to-end session
+- [ ] CI green on Windows and Linux for these commits
+
+Gate snapshots (`crates/tack-tui/tests/snapshots/`): transcript; tool-cards-collapsed
+and -expanded; diff; permission-dialog-command and -diff; task-panel and
+-hidden; narrow-terminal and -no-dialog; slash-help, -clear, -profile,
+-compact, -undo, -sessions, -config (`/quit` is asserted, not drawn);
+trust-dialog; session-1 to session-4 (the end-to-end test).
 
 ## Scenario status
 Passing (Windows and Linux, CI): 1 to 31, 33 to 40
@@ -39,12 +50,13 @@ Scenarios 11 and 34 each have a Unix file and a Windows file. One extra file,
 ## Known gaps
 - No skipped or ignored tests. Scenarios 11 and 34 have one file per platform (see DECISIONS.md), so each platform runs its own variant and prints `skip` for the other.
 - **Open question for the owner:** an untrusted project's profile can still loosen permissions (for example `default = "allow"`). Section 5.2 only covers hooks and custom tools. See "a gap in the trust model" in DECISIONS.md.
-- Nothing asks the user whether to trust a project yet, and nothing records the answer: that is the TUI's job (Phase 6). Until then only `--trust-project` loads a project's commands.
+- **The loop that drives a real terminal has never been run by a test** (`tack_tui::app::run`: raw mode, the key-reading thread, resizing). Everything it calls is tested without a terminal. Nobody has yet looked at the interface in a real terminal: the owner should try `tack --script crates/tack-cli/tests/fixtures/hello.toml` in a folder holding `notes.txt`.
 - `tack run` has only the scripted provider (real providers arrive in Phase 7). A profile naming a real provider is accepted by `config validate` but `tack run` refuses it.
 - **Unverified against a live API:** the Tavily search adapter. It follows Tavily's documentation and is tested only against the mock server.
 - `web_fetch` has never fetched a real page from the internet in a test: its tests use the mock server on the loopback address, with `allow_private_addresses` on. The address checks themselves are tested with it off.
 - Building on Linux needs OpenSSL's development files (see "TLS for the HTTP client" in DECISIONS.md).
-- `/compact`, `/undo`, and `/profile` exist as functions of the agent (`compact`, `undo`, `set_profile`) and are tested there. The commands themselves arrive with the TUI (Phase 6), as does `tack --resume` without `run`.
+- The interface wraps text by counting characters, so wide characters (CJK, emoji) can overrun a line.
+- A message typed while the agent is working is refused, not queued.
 - Undo checkpoints and approvals "for this session" are kept in memory and are not restored when a session is resumed.
 - Nothing checks yet that API keys stay out of transcripts and logs. No key is read anywhere until Phase 7, which has that test in its gate.
 - Dates and times (system prompt, session ids, `sessions list`) are in UTC.

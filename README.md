@@ -5,11 +5,11 @@ TOML profiles and shell-command hooks. A harness is everything around the
 model: the loop, the tools, the permission rules, the context management, and
 the prompts.
 
-**Status: under construction.** Everything except the full-screen
-interface and real model providers works, driven by a scripted fake model:
-the agent loop, the built-in tools including the web tools, permission rules,
-layered profiles, hooks, custom tools, workspace trust, saved sessions,
-context compaction, undo checkpoints, and metrics. See `PROJECT-STATE.md` for
+**Status: under construction.** Everything except real model providers
+works, driven by a scripted fake model: the full-screen interface, the agent
+loop, the built-in tools including the web tools, permission rules, layered
+profiles, hooks, custom tools, workspace trust, saved sessions, context
+compaction, undo checkpoints, and metrics. See `PROJECT-STATE.md` for
 progress and `MASTER-PROMPT.md` for the full specification.
 
 ## Build and try
@@ -30,6 +30,27 @@ approval, so it denies everything that needs it.
 
 Exit codes of `tack run`: 0 finished, 1 error, 2 stopped at the turn limit,
 3 cancelled.
+
+## The full-screen interface
+
+`tack` with no subcommand starts it (add `--script <FILE>` until real
+providers exist, and `--resume` to continue the folder's latest session).
+
+```
+/help              list the commands        /profile [name]   list or switch profiles
+/compact           summarise older turns    /undo             put back changed files
+/sessions          list saved sessions      /config           show the active profile
+/clear             clear the screen         /quit             leave
+
+Enter   send            Alt+Enter   new line         Up / Down   earlier inputs
+Ctrl+T  task list       Ctrl+O      tool output      PgUp/PgDn   scroll
+Ctrl+C  cancel the current turn; press twice to quit
+```
+
+When a tool call needs approval, a dialog shows the exact command or the
+diff, and offers: allow once, allow for this session, or deny. When a
+project's profile defines hooks or custom tools, tack shows them and asks
+whether to trust the project before loading them.
 
 ## Profiles
 
