@@ -142,7 +142,8 @@ async fn shell(input: Value, context: &mut ToolContext) -> Result<String, String
     let program = context.shell_program;
     let mut process = shell_command(program, &command);
     process.current_dir(context.workspace.root());
-    run_and_report(process, seconds, context.max_output_bytes)
+    let secret_variables = &context.secrets.variables;
+    run_and_report(process, seconds, context.max_output_bytes, secret_variables)
         .await
         .map_err(|error| format!("Cannot start the shell `{program}`: {error}."))?
 }
@@ -156,6 +157,7 @@ pub(crate) async fn run_and_report(
     command: Command,
     timeout_secs: u64,
     max_output_bytes: usize,
+    secret_variables: &[String],
 ) -> std::io::Result<Result<String, String>> {
     let options = process::Options {
         timeout: Duration::from_secs(timeout_secs),
@@ -165,6 +167,7 @@ pub(crate) async fn run_and_report(
         max_output_bytes: max_output_bytes.saturating_sub(STATUS_ROOM),
         stdin: None,
         split_stderr: false,
+        remove_env: secret_variables,
     };
     let finished = process::run(command, options).await?;
 

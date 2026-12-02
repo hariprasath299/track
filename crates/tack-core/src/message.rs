@@ -63,4 +63,17 @@ pub enum ContentBlock {
         /// True when the content describes a failure.
         is_error: bool,
     },
+    /// Something a provider sent that only that provider understands and
+    /// that it wants back, unchanged, when the conversation is sent again.
+    /// The core keeps it in place and never looks inside. An example is the
+    /// record of a model's reasoning, which carries a signature.
+    ///
+    /// Such a block is tied to the conversation before it. tack therefore
+    /// drops these blocks whenever it rewrites earlier messages.
+    Opaque {
+        /// The provider the block belongs to. Other providers skip it.
+        provider: String,
+        /// The block exactly as the provider sent it.
+        data: Value,
+    },
 }

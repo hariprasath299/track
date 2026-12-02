@@ -16,7 +16,9 @@ use std::time::Duration;
 use serde::Deserialize;
 use serde_json::Value;
 use tack_core::message::{ContentBlock, Role};
-use tack_core::model::{ModelEvent, ModelRequest, ModelStream, Provider, StopReason, Usage};
+use tack_core::model::{
+    ModelEvent, ModelRequest, ModelStream, Provider, ProviderError, StopReason, Usage,
+};
 use thiserror::Error;
 use tokio::sync::mpsc;
 
@@ -32,6 +34,12 @@ pub struct ScriptStep {
     pub tool_calls: Vec<ScriptToolCall>,
     /// If set, the reply ends with this error instead of stopping normally.
     pub error: Option<String>,
+    /// Whether that error is a temporary one, which the agent retries.
+    #[serde(default)]
+    pub transient: bool,
+    /// For a temporary error: how long the agent is asked to wait before
+    /// retrying, in milliseconds.
+    pub retry_after_ms: Option<u64>,
     /// Token counts to report.
     pub usage: Option<Usage>,
     /// How long to wait before replying, in milliseconds.
@@ -137,7 +145,8 @@ impl Provider for ScriptedProvider {
                     index + 1,
                     self.steps.len()
                 );
-                (Duration::ZERO, vec![ModelEvent::Error(message)])
+                let error = ModelEvent::Error(ProviderError::fatal(message));
+                (Duration::ZERO, vec![error])
             }
         };
 
@@ -161,18 +170,18 @@ fn step_events(step: &ScriptStep, number: usize, request: &ModelRequest) -> Vec<
     let seen = request_text(request);
     for expected in &step.expect_request_contains {
         if !seen.contains(expected.as_str()) {
-            return vec![ModelEvent::Error(format!(
+            return vec![ModelEvent::Error(ProviderError::fatal(format!(
                 "scripted provider: request {number} does not contain {expected:?}. The request was:\n{seen}"
-            ))];
+            )))];
         }
     }
 
     for unexpected in &step.expect_request_excludes {
         if seen.contains(unexpected.as_str()) {
-            return vec![ModelEvent::Error(format!(
+            return vec![ModelEvent::Error(ProviderError::fatal(format!(
                 "scripted provider: request {number} contains {unexpected:?}, which it must \
                  not. The request was:\n{seen}"
-            ))];
+            )))];
         }
     }
 
@@ -196,7 +205,11 @@ fn step_events(step: &ScriptStep, number: usize, request: &ModelRequest) -> Vec<
         events.push(ModelEvent::ToolUseEnd { id });
     }
     if let Some(message) = &step.error {
-        events.push(ModelEvent::Error(message.clone()));
+        events.push(ModelEvent::Error(ProviderError {
+            message: message.clone(),
+            transient: step.transient,
+            retry_after: step.retry_after_ms.map(Duration::from_millis),
+        }));
         return events;
     }
     if let Some(usage) = step.usage {
@@ -239,6 +252,7 @@ pub fn request_text(request: &ModelRequest) -> String {
                     let label = if *is_error { " error" } else { "" };
                     writeln!(out, "[tool_result{label}]\n{content}")
                 }
+                ContentBlock::Opaque { provider, .. } => writeln!(out, "[opaque {provider}]"),
             };
         }
     }
@@ -317,7 +331,7 @@ mod tests {
             ]
         );
         match &collect(provider.stream(request("third"))).await[..] {
-            [ModelEvent::Error(message)] => assert!(message.contains("only 2 steps")),
+            [ModelEvent::Error(error)] => assert!(error.message.contains("only 2 steps")),
             other => panic!("expected one error, got {other:?}"),
         }
     }
@@ -330,9 +344,9 @@ mod tests {
             ..ScriptStep::default()
         }]);
         match &collect(provider.stream(request("present"))).await[..] {
-            [ModelEvent::Error(message)] => {
-                assert!(message.contains("does not contain \"absent\""));
-                assert!(message.contains("[user]\npresent"));
+            [ModelEvent::Error(error)] => {
+                assert!(error.message.contains("does not contain \"absent\""));
+                assert!(error.message.contains("[user]\npresent"));
             }
             other => panic!("expected one error, got {other:?}"),
         }
@@ -342,8 +356,12 @@ mod tests {
             ..ScriptStep::default()
         }]);
         match &collect(provider.stream(request("present"))).await[..] {
-            [ModelEvent::Error(message)] => {
-                assert!(message.contains("contains \"present\", which it must not"));
+            [ModelEvent::Error(error)] => {
+                assert!(
+                    error
+                        .message
+                        .contains("contains \"present\", which it must not")
+                );
             }
             other => panic!("expected one error, got {other:?}"),
         }

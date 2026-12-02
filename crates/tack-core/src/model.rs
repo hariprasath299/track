@@ -5,6 +5,8 @@
 //! The core contains no provider HTTP. Implementations of [`Provider`] live in
 //! `tack-providers`.
 
+use std::time::Duration;
+
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use tokio::sync::mpsc;
@@ -72,6 +74,40 @@ pub enum StopReason {
     ToolUse,
     /// The reply hit the output token limit and may be incomplete.
     MaxTokens,
+    /// The model, or a filter in front of it, declined to answer.
+    Refusal,
+}
+
+/// A failed model call.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ProviderError {
+    /// What went wrong, for the user.
+    pub message: String,
+    /// True if the same call might work if made again: the service was
+    /// busy, the rate limit was hit, the connection dropped.
+    pub transient: bool,
+    /// How long the provider asked to wait before trying again.
+    pub retry_after: Option<Duration>,
+}
+
+impl ProviderError {
+    /// An error that trying again will not fix.
+    pub fn fatal(message: impl Into<String>) -> Self {
+        Self {
+            message: message.into(),
+            transient: false,
+            retry_after: None,
+        }
+    }
+
+    /// An error that may go away if the call is made again.
+    pub fn transient(message: impl Into<String>) -> Self {
+        Self {
+            message: message.into(),
+            transient: true,
+            retry_after: None,
+        }
+    }
 }
 
 /// One item in the stream of a model's reply.
@@ -103,8 +139,17 @@ pub enum ModelEvent {
     Usage(Usage),
     /// The reply is complete. Always the last event of a successful reply.
     Stop(StopReason),
+    /// A block the provider wants back unchanged when the conversation is
+    /// sent again (see `ContentBlock::Opaque`). It keeps its place among the
+    /// text and the tool calls.
+    Opaque {
+        /// The provider the block belongs to.
+        provider: String,
+        /// The block as the provider sent it.
+        data: Value,
+    },
     /// The call failed. Always the last event of a failed reply.
-    Error(String),
+    Error(ProviderError),
 }
 
 /// The stream of one reply. It ends after `Stop` or `Error`. Dropping the

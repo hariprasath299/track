@@ -1,0 +1,23 @@
+name = "A transient provider error is retried and the run succeeds"
+prompt = "Say hello."
+
+# The first call fails with an error the provider marks as temporary, and
+# asks for a short wait. (A real provider asks for seconds.)
+[[script]]
+error = "The provider is overloaded."
+transient = true
+retry_after_ms = 20
+
+# The agent waits and asks again. The second call is the same request.
+[[script]]
+text = "Hello!"
+expect_request_contains = ["[user]\nSay hello."]
+
+[expect]
+outcome = "finished"
+exit_code = 0
+# The retry is announced, then the reply arrives as if nothing had happened.
+events = ["warning", "text_delta", "turn_finished", "run_finished"]
+
+[expect.metrics]
+turns = 1

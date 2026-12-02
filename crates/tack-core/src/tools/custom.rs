@@ -71,7 +71,14 @@ impl Tool for CustomTool {
             command
                 .args(arguments)
                 .current_dir(context.workspace.root());
-            match run_and_report(command, self.spec.timeout_secs, context.max_output_bytes).await {
+            let report = run_and_report(
+                command,
+                self.spec.timeout_secs,
+                context.max_output_bytes,
+                &context.secrets.variables,
+            )
+            .await;
+            match report {
                 Ok(report) => report.into(),
                 Err(error) => ToolOutput::error(format!("Cannot start `{program}`: {error}.")),
             }

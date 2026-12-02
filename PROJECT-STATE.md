@@ -1,6 +1,6 @@
 # tack: project state
 
-Last updated: 2026-12-03 by session 1 (Phase 6 gate passed, Phase 7 starting)
+Last updated: 2026-12-03 by session 1 (Phase 7 in progress)
 
 ## Current phase
 Phase 7: real provider adapters against the mock server
@@ -18,15 +18,26 @@ Phase 7: real provider adapters against the mock server
 - [ ] Phase 9: live API check (optional, only when the owner asks)
 
 ## In progress
-Phase 7 has not been started. Next concrete step: read the current Anthropic
-Messages and OpenAI Chat Completions documentation for streaming and tool
-use, record the URLs and the date in DECISIONS.md, then extend the mock
-server so it can serve an event stream (including one cut off part-way).
+Phase 7 is under way.
+
+Done (committed, tests pass locally on Windows):
+- Core: retry with backoff for temporary provider errors, opaque provider
+  blocks kept in the conversation, the system prompt fixed per session,
+  API keys kept out of commands, tool results, session files and errors.
+- Scenario 32.
+
+Next concrete step: the mock server needs to serve event streams and cut one
+off part-way. Then `tack-providers`: a server-sent-events parser, the
+Anthropic adapter, the OpenAI-compatible adapter, and fixtures for the nine
+cases of section 5.13 for each. Then the key test and wiring the providers
+into `tack-cli`. Documentation already read is listed at the end of
+DECISIONS.md once the adapters are written.
 
 ## Scenario status
 Passing (Windows and Linux, CI): 1 to 31, 33 to 40
+Passing (Windows, local): 32
 Failing: none
-Not yet written: 32 (a transient provider error is retried; Phase 7)
+Not yet written: none
 
 Scenarios 11 and 34 each have a Unix file and a Windows file. One extra file,
 `x1-...`, is not one of the forty (see DECISIONS.md).

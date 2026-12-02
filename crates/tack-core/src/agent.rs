@@ -6,10 +6,17 @@
 //! fails, or the user cancels.
 //!
 //! A *turn* is one model call plus the tools that reply asked for.
+//!
+//! The conversation is only ever added to, and the system prompt is fixed
+//! once a session has started. Some providers tie parts of a reply to the
+//! exact conversation that produced it and reject a replay in which earlier
+//! text has changed, and an unchanged beginning is also what lets a provider
+//! reuse its cache. The three places that do rewrite history (compaction,
+//! switching profile, resuming a session) drop those tied parts first.
 
 use std::collections::HashSet;
 use std::path::PathBuf;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use serde_json::{Value, json};
 use thiserror::Error;
@@ -21,9 +28,12 @@ use crate::event::{AgentEvent, Frontend, Outcome, PermissionReply, PermissionReq
 use crate::hooks::{self, HookExit, HookInput, HookPoint};
 use crate::message::{ContentBlock, Message, Role};
 use crate::metrics::RunMetrics;
-use crate::model::{ModelEvent, ModelRequest, ModelSettings, Provider, StopReason, Usage};
+use crate::model::{
+    ModelEvent, ModelRequest, ModelSettings, Provider, ProviderError, StopReason, Usage,
+};
 use crate::pipeline::ToolCall;
 use crate::profile::{Profile, trust};
+use crate::secrets::Secrets;
 use crate::session::{self, Entry, Restored};
 use crate::tool::{BoxFuture, Tool, ToolContext, ToolOutput, ToolRegistry};
 use crate::tools::todo::{self, TodoItem};
@@ -34,6 +44,14 @@ use crate::workspace::Workspace;
 pub const DEFAULT_SYSTEM_PROMPT: &str = "You are tack, a coding agent working in the user's \
 terminal. Use the tools you are given to inspect and change the project, and keep going until \
 the task is done. When a tool returns an error, read it and try a corrected call.";
+
+/// How many times a model call is tried again after a temporary failure.
+const MAX_RETRIES: u32 = 4;
+/// The wait before the first retry when the provider does not name one. Each
+/// further retry waits twice as long.
+const FIRST_RETRY_DELAY: Duration = Duration::from_secs(1);
+/// The longest wait between retries, whatever the provider asks for.
+const LONGEST_RETRY_DELAY: Duration = Duration::from_secs(60);
 
 /// Why an agent could not be set up.
 #[derive(Debug, Error)]
@@ -68,6 +86,9 @@ pub struct Agent {
     session_context: Vec<String>,
     /// False until the `session_start` hooks have run.
     session_started: bool,
+    /// The whole system prompt as first sent in this session. It is built
+    /// once and then reused, so that it never changes under the conversation.
+    frozen_system: Option<String>,
     messages: Vec<Message>,
     /// What tools share: the workspace and their session state.
     pub(crate) context: ToolContext,
@@ -95,6 +116,17 @@ enum FinishDecision {
     Cancelled,
 }
 
+/// Why a model call produced no complete reply.
+enum Failure {
+    Cancelled,
+    Provider {
+        error: ProviderError,
+        /// True if part of the reply had already arrived. Such a call is not
+        /// retried: the user has seen that part.
+        after_content: bool,
+    },
+}
+
 impl Agent {
     /// An agent with an empty conversation, set up as `profile` says and
     /// working in `workspace`.
@@ -120,6 +152,7 @@ impl Agent {
             project_instructions,
             session_context: Vec::new(),
             session_started: false,
+            frozen_system: None,
             messages: Vec::new(),
             context,
             session_grants: HashSet::new(),
@@ -147,6 +180,11 @@ impl Agent {
         self.session_grants.clear();
         self.profile_hash = profile_hash(&profile);
         self.profile = profile;
+        // A new system prompt and a new set of tools, and possibly another
+        // model: what the old ones tied to the conversation no longer fits.
+        self.frozen_system = None;
+        strip_opaque_blocks(&mut self.messages);
+        self.last_usage = None;
         Ok(())
     }
 
@@ -154,6 +192,12 @@ impl Agent {
     /// when the new profile names another provider or model.
     pub fn set_provider(&mut self, provider: Box<dyn Provider>) {
         self.provider = provider;
+    }
+
+    /// Sets what must be kept out of everything tack writes or shows: the
+    /// API keys named by the profile. See [`crate::secrets`].
+    pub fn set_secrets(&mut self, secrets: Secrets) {
+        self.context.secrets = secrets;
     }
 
     /// The identifier of this session.
@@ -182,6 +226,9 @@ impl Agent {
     /// list. Its warnings are shown at the start of the next run.
     pub fn restore(&mut self, restored: Restored) {
         self.messages = restored.messages;
+        // The system prompt of the earlier process may have differed (the
+        // date, AGENTS.md, the profile), so what was tied to it is dropped.
+        strip_opaque_blocks(&mut self.messages);
         self.recorded_todos.clone_from(&restored.todos);
         self.context.todos = restored.todos;
         self.warnings.extend(restored.warnings);
@@ -221,6 +268,7 @@ impl Agent {
             tool_name: None,
             tool_input: None,
             tool_result: None,
+            secret_variables: &self.context.secrets.variables,
         }
     }
 
@@ -232,11 +280,12 @@ impl Agent {
         self.messages.push(message);
     }
 
-    /// Writes an entry to the transcript, if there is one. If writing fails,
-    /// recording stops and the user is warned; the run itself carries on.
+    /// Writes an entry to the transcript, if there is one, with secrets
+    /// removed. If writing fails, recording stops and the user is warned;
+    /// the run itself carries on.
     fn record(&mut self, entry: &Entry) {
         if let Some(transcript) = &mut self.transcript
-            && let Err(error) = transcript.append(entry)
+            && let Err(error) = transcript.append_redacted(entry, &self.context.secrets)
         {
             self.warnings
                 .push(format!("This session is no longer being saved: {error}."));
@@ -247,6 +296,7 @@ impl Agent {
     /// Shows the user any warnings that have built up.
     fn show_warnings(&mut self, frontend: &mut dyn Frontend) {
         for message in self.warnings.drain(..) {
+            let message = self.context.secrets.redact(&message);
             frontend.on_event(&AgentEvent::Warning { message });
         }
     }
@@ -283,7 +333,13 @@ impl Agent {
         }
         self.undo.begin();
         self.push_message(Message::user_text(input));
-        let outcome = self.run_turns(&mut frontend, cancel).await;
+        let outcome = match self.run_turns(&mut frontend, cancel).await {
+            // An error message may quote what a provider or a server said.
+            Outcome::Error { message } => Outcome::Error {
+                message: self.context.secrets.redact(&message),
+            },
+            other => other,
+        };
         self.show_warnings(&mut frontend);
 
         let Counting { inner, mut metrics } = frontend;
@@ -315,6 +371,10 @@ impl Agent {
         let limits = self.profile.loop_settings.clone();
         let mut turn = 0;
         let mut finish_retries = 0;
+        // From here on the system prompt stays as it is.
+        if self.frozen_system.is_none() {
+            self.frozen_system = Some(self.build_system_prompt());
+        }
         loop {
             self.show_warnings(frontend);
             if cancel.is_cancelled() {
@@ -333,7 +393,7 @@ impl Agent {
             }
 
             let request = self.request();
-            let reply = match self.stream_reply(request, true, frontend, cancel).await {
+            let reply = match self.reply(request, true, frontend, cancel).await {
                 Ok(reply) => reply,
                 Err(outcome) => return outcome,
             };
@@ -401,6 +461,13 @@ impl Agent {
                 usage: reply.usage,
                 context_tokens: self.context_tokens(),
             });
+            if reply.stop_reason == StopReason::Refusal {
+                return Outcome::Error {
+                    message: "The model declined to continue with this request. Rephrase it, \
+                              or start a new session."
+                        .to_string(),
+                };
+            }
             if !model_stopped {
                 continue;
             }
@@ -452,11 +519,19 @@ impl Agent {
         FinishDecision::Finish
     }
 
-    /// The whole system prompt: the profile's prompt, the environment block,
-    /// the project's instructions, what `session_start` hooks printed, and
-    /// the task list. None of it is part of the conversation, so compaction
-    /// never drops it.
+    /// The system prompt of this session. Once the first request has been
+    /// made it is fixed; before that it is what would be sent.
     fn system_prompt(&self) -> String {
+        self.frozen_system
+            .clone()
+            .unwrap_or_else(|| self.build_system_prompt())
+    }
+
+    /// Puts the system prompt together: the profile's prompt, the
+    /// environment block, the project's instructions, and what
+    /// `session_start` hooks printed. None of it is part of the
+    /// conversation, so compaction never drops it.
+    fn build_system_prompt(&self) -> String {
         let mut prompt = self.system_prompt.clone();
         prompt.push_str("\n\n");
         prompt.push_str(&environment_block(
@@ -470,10 +545,6 @@ impl Agent {
         for context in &self.session_context {
             prompt.push_str("\n\n# Session context (from a session_start hook)\n");
             prompt.push_str(context);
-        }
-        if !self.context.todos.is_empty() {
-            prompt.push_str("\n\n# Your task list (set with the todo tool)\n");
-            prompt.push_str(&todo::render(&self.context.todos));
         }
         prompt
     }
@@ -546,7 +617,7 @@ impl Agent {
             settings: self.model_settings(),
         };
         let reply = self
-            .stream_reply(request, false, frontend, cancel)
+            .reply(request, false, frontend, cancel)
             .await
             .map_err(|outcome| match outcome {
                 Outcome::Error { message } => Outcome::Error {
@@ -554,14 +625,20 @@ impl Agent {
                 },
                 other => other,
             })?;
-        let summary: String = reply
+        let mut summary: String = reply
             .blocks
             .iter()
             .filter_map(|block| match block {
                 PartialBlock::Text(text) => Some(text.as_str()),
-                PartialBlock::ToolUse { .. } => None,
+                PartialBlock::ToolUse { .. } | PartialBlock::Opaque { .. } => None,
             })
             .collect();
+        // The task list goes with the summary, so it is never lost with the
+        // turns that set it.
+        if !self.context.todos.is_empty() {
+            summary.push_str("\n\n");
+            summary.push_str(&todo::render(&self.context.todos));
+        }
 
         self.record(&Entry::Compaction {
             replaced: cut,
@@ -569,6 +646,9 @@ impl Agent {
         });
         self.messages
             .splice(..cut, [session::summary_message(&summary)]);
+        // The kept turns now follow different text than they were written
+        // after, so whatever a provider tied to the old text is dropped.
+        strip_opaque_blocks(&mut self.messages);
         // The provider's counts described the conversation as it was.
         self.last_usage = None;
         frontend.on_event(&AgentEvent::Compacted {
@@ -579,23 +659,76 @@ impl Agent {
         Ok(true)
     }
 
-    /// Makes one model call and collects the reply. `Err` holds the outcome
-    /// that ends the run. With `show_text`, text is forwarded to the front
-    /// end as it arrives.
-    async fn stream_reply(
+    /// Gets one complete reply from the model, trying again after temporary
+    /// failures. `Err` holds the outcome that ends the run.
+    ///
+    /// A call is retried only if it failed before any of the reply arrived.
+    /// Each retry waits as long as the provider asked, or else twice as long
+    /// as the retry before it.
+    async fn reply(
         &self,
         request: ModelRequest,
         show_text: bool,
         frontend: &mut dyn Frontend,
         cancel: &CancelToken,
     ) -> Result<Reply, Outcome> {
+        let mut delay = FIRST_RETRY_DELAY;
+        for attempt in 1.. {
+            let failure = match self
+                .stream_reply(request.clone(), show_text, frontend, cancel)
+                .await
+            {
+                Ok(reply) => return Ok(reply),
+                Err(failure) => failure,
+            };
+            let error = match failure {
+                Failure::Cancelled => return Err(Outcome::Cancelled),
+                Failure::Provider {
+                    error,
+                    after_content,
+                } if !error.transient || after_content || attempt > MAX_RETRIES => {
+                    return Err(Outcome::Error {
+                        message: error.message,
+                    });
+                }
+                Failure::Provider { error, .. } => error,
+            };
+
+            let wait = error.retry_after.unwrap_or(delay).min(LONGEST_RETRY_DELAY);
+            delay = (delay * 2).min(LONGEST_RETRY_DELAY);
+            frontend.on_event(&AgentEvent::Warning {
+                message: self.context.secrets.redact(&format!(
+                    "{} Trying again in {} (retry {attempt} of {MAX_RETRIES}).",
+                    error.message,
+                    describe_wait(wait)
+                )),
+            });
+            tokio::select! {
+                biased;
+                () = cancel.cancelled() => return Err(Outcome::Cancelled),
+                () = tokio::time::sleep(wait) => {}
+            }
+        }
+        // The loop above only ends by returning.
+        Err(Outcome::Cancelled)
+    }
+
+    /// Makes one model call and collects the reply. With `show_text`, text
+    /// is forwarded to the front end as it arrives.
+    async fn stream_reply(
+        &self,
+        request: ModelRequest,
+        show_text: bool,
+        frontend: &mut dyn Frontend,
+        cancel: &CancelToken,
+    ) -> Result<Reply, Failure> {
         let mut stream = self.provider.stream(request);
         let mut blocks: Vec<PartialBlock> = Vec::new();
         let mut usage = None;
         loop {
             let event = tokio::select! {
                 biased;
-                () = cancel.cancelled() => return Err(Outcome::Cancelled),
+                () = cancel.cancelled() => return Err(Failure::Cancelled),
                 event = stream.recv() => event,
             };
             match event {
@@ -630,6 +763,9 @@ impl Agent {
                 }
                 // Nothing to do: inputs are parsed once the whole reply is in.
                 Some(ModelEvent::ToolUseEnd { .. }) => {}
+                Some(ModelEvent::Opaque { provider, data }) => {
+                    blocks.push(PartialBlock::Opaque { provider, data });
+                }
                 Some(ModelEvent::Usage(reported)) => usage = Some(reported),
                 Some(ModelEvent::Stop(stop_reason)) => {
                     return Ok(Reply {
@@ -638,15 +774,42 @@ impl Agent {
                         usage,
                     });
                 }
-                Some(ModelEvent::Error(message)) => return Err(Outcome::Error { message }),
+                Some(ModelEvent::Error(error)) => {
+                    return Err(Failure::Provider {
+                        error,
+                        after_content: !blocks.is_empty(),
+                    });
+                }
                 None => {
-                    return Err(Outcome::Error {
-                        message: "The model's reply ended before it was complete.".to_string(),
+                    return Err(Failure::Provider {
+                        error: ProviderError::transient(
+                            "The model's reply ended before it was complete.",
+                        ),
+                        after_content: !blocks.is_empty(),
                     });
                 }
             }
         }
     }
+}
+
+/// A wait in words, for a message to the user.
+fn describe_wait(wait: Duration) -> String {
+    match wait.as_millis() {
+        millis if millis < 1000 => format!("{millis} milliseconds"),
+        millis => format!("{} seconds", millis.div_ceil(1000)),
+    }
+}
+
+/// Removes the blocks a provider wants replayed word for word (see
+/// [`ContentBlock::Opaque`]), and any message that is empty without them.
+fn strip_opaque_blocks(messages: &mut Vec<Message>) {
+    for message in messages.iter_mut() {
+        message
+            .content
+            .retain(|block| !matches!(block, ContentBlock::Opaque { .. }));
+    }
+    messages.retain(|message| !message.content.is_empty());
 }
 
 /// The parts of the system prompt a profile decides: its prompt (from a file
@@ -725,6 +888,11 @@ enum PartialBlock {
         /// The input as JSON text, concatenated from the deltas.
         json: String,
     },
+    /// A block to be sent back to the provider exactly as it came.
+    Opaque {
+        provider: String,
+        data: Value,
+    },
 }
 
 /// A complete reply from the model.
@@ -742,6 +910,9 @@ fn split_reply(blocks: Vec<PartialBlock>) -> (Vec<ContentBlock>, Vec<ToolCall>) 
     for block in blocks {
         match block {
             PartialBlock::Text(text) => content.push(ContentBlock::Text { text }),
+            PartialBlock::Opaque { provider, data } => {
+                content.push(ContentBlock::Opaque { provider, data });
+            }
             PartialBlock::ToolUse { id, name, json } => {
                 let (input, input_error) = parse_tool_input(&json);
                 content.push(ContentBlock::ToolUse {
@@ -1033,6 +1204,147 @@ mod tests {
         assert!(agent.tools.get("read").is_some());
         assert!(agent.system_prompt().contains("Only read."));
         assert_eq!(agent.messages().len(), 2);
+    }
+
+    fn failure(transient: bool) -> Vec<ModelEvent> {
+        vec![ModelEvent::Error(ProviderError {
+            message: "The service is busy.".to_string(),
+            transient,
+            // A real provider asks for seconds. The test cannot wait that long.
+            retry_after: Some(Duration::from_millis(1)),
+        })]
+    }
+
+    fn warnings(events: &[AgentEvent]) -> Vec<&str> {
+        events
+            .iter()
+            .filter_map(|event| match event {
+                AgentEvent::Warning { message } => Some(message.as_str()),
+                _ => None,
+            })
+            .collect()
+    }
+
+    #[tokio::test]
+    async fn a_temporary_failure_is_retried() {
+        // Two temporary failures, then an answer.
+        let (mut agent, _dir) = agent(vec![
+            failure(true),
+            failure(true),
+            text_reply("Here now.", None),
+        ]);
+        let mut frontend = Recorder::default();
+        let outcome = agent.run("hi", &mut frontend, &CancelToken::new()).await;
+        assert_eq!(outcome, Outcome::Finished);
+        assert_eq!(
+            warnings(&frontend.0),
+            [
+                "The service is busy. Trying again in 1 milliseconds (retry 1 of 4).",
+                "The service is busy. Trying again in 1 milliseconds (retry 2 of 4).",
+            ]
+        );
+    }
+
+    #[tokio::test]
+    async fn a_lasting_failure_is_not_retried() {
+        let (mut agent, _dir) = agent(vec![failure(false), text_reply("never", None)]);
+        let mut frontend = Recorder::default();
+        let outcome = agent.run("hi", &mut frontend, &CancelToken::new()).await;
+        assert_eq!(
+            outcome,
+            Outcome::Error {
+                message: "The service is busy.".to_string()
+            }
+        );
+        assert!(warnings(&frontend.0).is_empty());
+    }
+
+    #[tokio::test]
+    async fn retries_stop_after_the_limit() {
+        let (mut agent, _dir) = agent(vec![failure(true); 5]);
+        let mut frontend = Recorder::default();
+        let outcome = agent.run("hi", &mut frontend, &CancelToken::new()).await;
+        assert_eq!(outcome.name(), "error");
+        assert_eq!(warnings(&frontend.0).len(), 4);
+    }
+
+    #[tokio::test]
+    async fn a_failure_part_way_through_a_reply_is_not_retried() {
+        let mut cut_off = vec![ModelEvent::TextDelta("Half an ans".to_string())];
+        cut_off.extend(failure(true));
+        let (mut agent, _dir) = agent(vec![cut_off, text_reply("never", None)]);
+        let mut frontend = Recorder::default();
+        let outcome = agent.run("hi", &mut frontend, &CancelToken::new()).await;
+        // The user has already seen half an answer. Asking again would show
+        // a second one after it.
+        assert_eq!(outcome.name(), "error");
+        assert!(warnings(&frontend.0).is_empty());
+    }
+
+    #[tokio::test]
+    async fn opaque_blocks_are_kept_in_place_until_history_is_rewritten() {
+        let reasoning = json!({ "type": "thinking", "thinking": "", "signature": "abc" });
+        let with_reasoning = |text: &str| {
+            vec![
+                ModelEvent::Opaque {
+                    provider: "anthropic".to_string(),
+                    data: reasoning.clone(),
+                },
+                ModelEvent::TextDelta(text.to_string()),
+                ModelEvent::Stop(StopReason::EndTurn),
+            ]
+        };
+        let (mut agent, _dir) = agent(vec![
+            with_reasoning("one"),
+            with_reasoning("two"),
+            text_reply("SUMMARY", None),
+        ]);
+        agent.profile.context.keep_recent_turns = 1;
+        let mut frontend = Recorder::default();
+        let cancel = CancelToken::new();
+        agent.run("first", &mut frontend, &cancel).await;
+        agent.run("second", &mut frontend, &cancel).await;
+
+        // Kept, before the text it came before.
+        let opaque = ContentBlock::Opaque {
+            provider: "anthropic".to_string(),
+            data: reasoning.clone(),
+        };
+        assert_eq!(agent.messages()[1].content[0], opaque);
+        assert_eq!(agent.messages()[3].content[0], opaque);
+
+        // Compaction rewrites what came before the kept turn, so the kept
+        // turn loses its opaque block and keeps its text.
+        agent.compact(&mut frontend, &cancel).await.unwrap();
+        assert_eq!(agent.messages().len(), 2);
+        assert_eq!(
+            agent.messages()[1].content,
+            [ContentBlock::Text {
+                text: "two".to_string()
+            }]
+        );
+    }
+
+    #[tokio::test]
+    async fn the_system_prompt_is_fixed_once_a_session_has_started() {
+        let (mut agent, dir) = agent(vec![text_reply("one", None)]);
+        let mut frontend = Recorder::default();
+        agent.run("hi", &mut frontend, &CancelToken::new()).await;
+        let sent = agent.system_prompt();
+
+        // Things that would change a freshly built prompt.
+        std::fs::write(dir.path().join(".git"), "").unwrap();
+        agent.session_context.push("late addition".to_string());
+        agent.context.todos = serde_json::from_value(json!([
+            { "content": "a task", "status": "pending" }
+        ]))
+        .unwrap();
+        assert_eq!(agent.system_prompt(), sent);
+        assert_ne!(agent.build_system_prompt(), sent);
+
+        // A new profile is a new prompt.
+        agent.set_profile(Profile::default()).unwrap();
+        assert!(agent.system_prompt().contains("late addition"));
     }
 
     #[test]

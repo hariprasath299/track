@@ -33,6 +33,9 @@ pub struct Options<'a> {
     /// False: standard error is mixed into `output` in the order written.
     /// True: it is captured on its own, in `stderr`.
     pub split_stderr: bool,
+    /// Environment variables the command must not inherit: the ones that
+    /// hold API keys (see [`crate::secrets`]).
+    pub remove_env: &'a [String],
 }
 
 /// What a command did.
@@ -79,6 +82,10 @@ pub async fn run(mut command: Command, options: Options<'_>) -> std::io::Result<
             None
         }
     };
+
+    for variable in options.remove_env {
+        command.env_remove(variable);
+    }
 
     // On Unix the command leads its own process group, so the whole group can
     // be killed at once.

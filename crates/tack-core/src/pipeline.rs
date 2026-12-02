@@ -168,6 +168,9 @@ impl Agent {
             () = cancel.cancelled() => return cancelled(),
             output = tool.run(call.input.clone(), &mut self.context) => output,
         };
+        // A key must not reach the model, the screen, or the session file,
+        // however it got into the output.
+        output.content = self.context.secrets.redact(&output.content);
         let max_bytes = self.profile.context.tool_output_max_bytes;
         output.content = output::cap(output.content, max_bytes);
 

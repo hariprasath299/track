@@ -23,6 +23,7 @@ use thiserror::Error;
 
 use crate::message::{ContentBlock, Message, Role};
 use crate::profile::trust;
+use crate::secrets::Secrets;
 use crate::time;
 use crate::tools::todo::TodoItem;
 
@@ -384,12 +385,22 @@ impl Writer {
 
     /// Appends one entry as a line and flushes it.
     pub fn append(&mut self, entry: &Entry) -> Result<(), SessionError> {
+        self.append_redacted(entry, &Secrets::default())
+    }
+
+    /// Appends one entry, with every secret in it replaced by `[redacted]`.
+    pub fn append_redacted(
+        &mut self,
+        entry: &Entry,
+        secrets: &Secrets,
+    ) -> Result<(), SessionError> {
         let io = |source| SessionError::Io {
             action: "write to the session file",
             path: self.path.clone(),
             source,
         };
-        let mut line = serde_json::to_string(entry).map_err(|error| io(error.into()))?;
+        let line = serde_json::to_string(entry).map_err(|error| io(error.into()))?;
+        let mut line = secrets.redact(&line);
         line.push('\n');
         // One write per entry, so a line is never interleaved with another.
         self.file.write_all(line.as_bytes()).map_err(io)?;

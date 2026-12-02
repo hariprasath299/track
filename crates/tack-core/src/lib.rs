@@ -28,6 +28,7 @@ pub mod pipeline;
 pub mod process;
 pub mod profile;
 pub mod schema;
+pub mod secrets;
 pub mod session;
 pub mod time;
 pub mod tool;

@@ -34,6 +34,7 @@ pub fn message_chars(message: &Message) -> usize {
             ContentBlock::Text { text } => text.len(),
             ContentBlock::ToolUse { name, input, .. } => name.len() + input.to_string().len(),
             ContentBlock::ToolResult { content, .. } => content.len(),
+            ContentBlock::Opaque { data, .. } => data.to_string().len(),
         })
         .sum()
 }
@@ -85,6 +86,8 @@ pub fn render(messages: &[Message]) -> String {
                     let kind = if *is_error { "error" } else { "result" };
                     writeln!(out, "Tool {kind}: {content}")
                 }
+                // Only its provider can read it, so a summariser cannot.
+                ContentBlock::Opaque { .. } => Ok(()),
             };
         }
     }

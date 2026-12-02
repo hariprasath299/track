@@ -66,6 +66,10 @@ pub struct HookInput<'a> {
     /// The tool's result. `post_tool` only.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub tool_result: Option<HookToolResult<'a>>,
+    /// Environment variables holding API keys. The hook does not inherit
+    /// them, and they are not part of the JSON it is sent.
+    #[serde(skip)]
+    pub secret_variables: &'a [String],
 }
 
 /// A tool's result as shown to a `post_tool` hook.
@@ -155,6 +159,7 @@ pub async fn run(hook: &Hook, input: &HookInput<'_>, cancel: &CancelToken) -> Op
         max_output_bytes: MAX_OUTPUT_BYTES,
         stdin: Some(&json),
         split_stderr: true,
+        remove_env: input.secret_variables,
     };
     let finished = tokio::select! {
         biased;

@@ -12,6 +12,7 @@ use std::pin::Pin;
 use serde_json::Value;
 
 use crate::model::ToolDefinition;
+use crate::secrets::Secrets;
 use crate::tools::shell::ShellSettings;
 use crate::tools::todo::TodoItem;
 use crate::workspace::Workspace;
@@ -76,6 +77,8 @@ pub struct ToolContext {
     pub files_seen: HashMap<PathBuf, u64>,
     /// The task list, as last set by the `todo` tool.
     pub todos: Vec<TodoItem>,
+    /// API keys to keep out of commands and out of tool results.
+    pub secrets: Secrets,
 }
 
 impl ToolContext {
@@ -88,6 +91,7 @@ impl ToolContext {
             max_output_bytes,
             files_seen: HashMap::new(),
             todos: Vec::new(),
+            secrets: Secrets::default(),
         }
     }
 }
