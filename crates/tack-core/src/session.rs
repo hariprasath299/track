@@ -65,14 +65,14 @@ pub enum Entry {
 #[derive(Debug, Error)]
 pub enum SessionError {
     /// A file or folder operation failed.
-    #[error("cannot {action} {}: {source}", path.display())]
+    #[error("cannot {action} {}: {cause}", path.display())]
     Io {
         /// What was being done.
         action: &'static str,
         /// The file or folder.
         path: PathBuf,
         /// The underlying error.
-        source: std::io::Error,
+        cause: std::io::Error,
     },
     /// No session with this identifier exists for the workspace.
     #[error(
@@ -148,10 +148,10 @@ impl Store {
     /// Starts a new session and returns the writer for its transcript.
     pub fn create(&self, workspace: &Path, profile: &str) -> Result<Writer, SessionError> {
         let folder = self.folder(workspace);
-        std::fs::create_dir_all(&folder).map_err(|source| SessionError::Io {
+        std::fs::create_dir_all(&folder).map_err(|cause| SessionError::Io {
             action: "create the folder",
             path: folder,
-            source,
+            cause,
         })?;
 
         // The time makes identifiers sort by age. The process id keeps two
@@ -163,10 +163,10 @@ impl Store {
             .create_new(true)
             .append(true)
             .open(&path)
-            .map_err(|source| SessionError::Io {
+            .map_err(|cause| SessionError::Io {
                 action: "create the session file",
                 path: path.clone(),
-                source,
+                cause,
             })?;
         let mut writer = Writer { id, path, file };
         writer.append(&Entry::SessionStarted {
@@ -184,10 +184,10 @@ impl Store {
         let path = self.file(workspace, id);
         let io = |action| {
             let path = path.clone();
-            move |source| SessionError::Io {
+            move |cause| SessionError::Io {
                 action,
                 path,
-                source,
+                cause,
             }
         };
         let text = match std::fs::read_to_string(&path) {
@@ -195,7 +195,7 @@ impl Store {
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
                 return Err(SessionError::NotFound { id: id.to_string() });
             }
-            Err(source) => return Err(io("read the session file")(source)),
+            Err(cause) => return Err(io("read the session file")(cause)),
         };
         let (mut restored, complete_bytes) = replay(&text, &path)?;
 
@@ -394,10 +394,10 @@ impl Writer {
         entry: &Entry,
         secrets: &Secrets,
     ) -> Result<(), SessionError> {
-        let io = |source| SessionError::Io {
+        let io = |cause| SessionError::Io {
             action: "write to the session file",
             path: self.path.clone(),
-            source,
+            cause,
         };
         let line = serde_json::to_string(entry).map_err(|error| io(error.into()))?;
         let mut line = secrets.redact(&line);

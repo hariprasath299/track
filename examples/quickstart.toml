@@ -1,0 +1,23 @@
+# The scripted "model" for the quickstart in README.md.
+#
+# tack's scripted provider does not think. It replays the replies below, one
+# per model call, whatever you type. That is enough to watch the whole agent
+# work (tools, permissions, the session file) without an API key.
+#
+# Run it in a folder that holds a file called notes.txt.
+
+# Call 1: the model says something and asks to read a file. Reading is
+# allowed by the default profile, so it just happens.
+[[script]]
+text = "I'll look at the notes first."
+tool_calls = [{ name = "read", input = { path = "notes.txt" } }]
+
+# Call 2: the model asks to write a file. Writing needs your approval. The
+# full-screen interface asks you; `tack run` has nobody to ask and refuses.
+[[script]]
+text = "Now I'll save a summary next to them."
+tool_calls = [{ name = "write", input = { path = "summary.txt", content = "A summary of the notes would go here.\n" } }]
+
+# Call 3: the model finishes.
+[[script]]
+text = "That is everything I was scripted to do."

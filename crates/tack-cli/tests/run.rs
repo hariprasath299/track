@@ -79,6 +79,52 @@ fn missing_script_is_a_clear_error() {
 }
 
 #[test]
+fn the_readme_quickstart_works_as_described() {
+    let script: PathBuf = [
+        env!("CARGO_MANIFEST_DIR"),
+        "..",
+        "..",
+        "examples",
+        "quickstart.toml",
+    ]
+    .iter()
+    .collect();
+    let script = script.to_string_lossy().into_owned();
+    let sandbox = project();
+
+    // Step 1: reading is allowed, writing is refused, nothing is written.
+    let output = sandbox.tack(&["run", "Summarise my notes", "--script", &script]);
+    assert_eq!(output.status.code(), Some(0), "{}", stderr(&output));
+    assert_eq!(
+        stdout(&output),
+        "I'll look at the notes first.\nNow I'll save a summary next to them.\nThat is everything I was scripted to do.\n"
+    );
+    let log = stderr(&output);
+    assert!(
+        log.contains("[tool] read {\"path\":\"notes.txt\"}"),
+        "{log}"
+    );
+    assert!(log.contains("[permission] write needs approval"), "{log}");
+    assert!(log.contains("[tool] write was denied"), "{log}");
+    assert!(!sandbox.project.path().join("summary.txt").exists());
+
+    // Step 3: `tack init`, one more rule, and the write goes through.
+    assert_eq!(sandbox.tack(&["init"]).status.code(), Some(0));
+    let profile = sandbox
+        .project
+        .path()
+        .join(".tack")
+        .join("profiles")
+        .join("default.toml");
+    let mut text = std::fs::read_to_string(&profile).unwrap();
+    text.push_str("\n[[permissions.rules]]\ntool = \"write\"\naction = \"allow\"\n");
+    std::fs::write(&profile, text).unwrap();
+    let output = sandbox.tack(&["run", "Summarise my notes", "--script", &script]);
+    assert_eq!(output.status.code(), Some(0), "{}", stderr(&output));
+    assert!(sandbox.project.path().join("summary.txt").exists());
+}
+
+#[test]
 fn without_a_terminal_the_interface_says_what_to_use_instead() {
     // The test harness captures the output, so there is no terminal.
     let sandbox = project();

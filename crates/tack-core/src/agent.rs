@@ -57,14 +57,14 @@ const LONGEST_RETRY_DELAY: Duration = Duration::from_secs(60);
 #[derive(Debug, Error)]
 pub enum AgentError {
     /// A file that goes into the system prompt could not be read.
-    #[error("cannot read {what} {}: {source}", path.display())]
+    #[error("cannot read {what} {}: {cause}", path.display())]
     PromptFile {
         /// Which file: the system prompt file, or `AGENTS.md`.
         what: &'static str,
         /// The file.
         path: PathBuf,
         /// The underlying error.
-        source: std::io::Error,
+        cause: std::io::Error,
     },
 }
 
@@ -822,10 +822,10 @@ fn prompt_parts(
         DEFAULT_SYSTEM_PROMPT.to_string()
     } else {
         let path = workspace.root().join(&profile.prompt.system_file);
-        std::fs::read_to_string(&path).map_err(|source| AgentError::PromptFile {
+        std::fs::read_to_string(&path).map_err(|cause| AgentError::PromptFile {
             what: "the system prompt file",
             path,
-            source,
+            cause,
         })?
     };
     if !profile.prompt.append.is_empty() {
@@ -838,11 +838,11 @@ fn prompt_parts(
         match std::fs::read_to_string(&agents_md) {
             Ok(text) => Some(text),
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => None,
-            Err(source) => {
+            Err(cause) => {
                 return Err(AgentError::PromptFile {
                     what: "the project instructions",
                     path: agents_md,
-                    source,
+                    cause,
                 });
             }
         }

@@ -272,32 +272,32 @@ pub struct Expect {
 #[derive(Debug, Error)]
 pub enum ScenarioError {
     /// The file could not be read.
-    #[error("cannot read the scenario file {}: {source}", path.display())]
+    #[error("cannot read the scenario file {}: {cause}", path.display())]
     Read {
         /// The file.
         path: PathBuf,
         /// The underlying error.
-        source: std::io::Error,
+        cause: std::io::Error,
     },
     /// The file is not a valid scenario.
-    #[error("the scenario file {} is not valid: {source}", path.display())]
+    #[error("the scenario file {} is not valid: {cause}", path.display())]
     Parse {
         /// The file.
         path: PathBuf,
         /// The underlying error, which names the line and key.
-        source: toml::de::Error,
+        cause: toml::de::Error,
     },
 }
 
 /// Loads a scenario from a TOML file.
 pub fn load(path: &Path) -> Result<Scenario, ScenarioError> {
-    let text = std::fs::read_to_string(path).map_err(|source| ScenarioError::Read {
+    let text = std::fs::read_to_string(path).map_err(|cause| ScenarioError::Read {
         path: path.to_path_buf(),
-        source,
+        cause,
     })?;
-    toml::from_str(&text).map_err(|source| ScenarioError::Parse {
+    toml::from_str(&text).map_err(|cause| ScenarioError::Parse {
         path: path.to_path_buf(),
-        source,
+        cause,
     })
 }
 

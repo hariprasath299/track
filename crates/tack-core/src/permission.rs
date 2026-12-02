@@ -78,14 +78,14 @@ impl Default for Permissions {
 
 /// A rule whose pattern is not a valid glob.
 #[derive(Debug, Error)]
-#[error("the permission rule for `{tool}` has an invalid pattern `{pattern}`: {source}")]
+#[error("the permission rule for `{tool}` has an invalid pattern `{pattern}`: {cause}")]
 pub struct InvalidRule {
     /// The rule's tool.
     pub tool: String,
     /// The pattern as written.
     pub pattern: String,
     /// What is wrong with it.
-    pub source: globset::Error,
+    pub cause: globset::Error,
 }
 
 impl Permissions {
@@ -95,10 +95,10 @@ impl Permissions {
         for rule in &self.rules {
             for (pattern, is_path) in [(&rule.path, true), (&rule.command, false)] {
                 if let Some(pattern) = pattern {
-                    compile(pattern, is_path).map_err(|source| InvalidRule {
+                    compile(pattern, is_path).map_err(|cause| InvalidRule {
                         tool: rule.tool.clone(),
                         pattern: pattern.clone(),
-                        source,
+                        cause,
                     })?;
                 }
             }

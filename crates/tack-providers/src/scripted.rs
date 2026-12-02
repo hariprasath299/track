@@ -83,32 +83,32 @@ struct ScriptFile {
 #[derive(Debug, Error)]
 pub enum ScriptError {
     /// The file could not be read.
-    #[error("cannot read the script file {}: {source}", path.display())]
+    #[error("cannot read the script file {}: {cause}", path.display())]
     Read {
         /// The file.
         path: PathBuf,
         /// The underlying error.
-        source: std::io::Error,
+        cause: std::io::Error,
     },
     /// The file is not a valid script.
-    #[error("the script file {} is not valid: {source}", path.display())]
+    #[error("the script file {} is not valid: {cause}", path.display())]
     Parse {
         /// The file.
         path: PathBuf,
         /// The underlying error, which names the line and key.
-        source: toml::de::Error,
+        cause: toml::de::Error,
     },
 }
 
 /// Loads the steps from a TOML script file.
 pub fn load_script(path: &Path) -> Result<Vec<ScriptStep>, ScriptError> {
-    let text = std::fs::read_to_string(path).map_err(|source| ScriptError::Read {
+    let text = std::fs::read_to_string(path).map_err(|cause| ScriptError::Read {
         path: path.to_path_buf(),
-        source,
+        cause,
     })?;
-    let file: ScriptFile = toml::from_str(&text).map_err(|source| ScriptError::Parse {
+    let file: ScriptFile = toml::from_str(&text).map_err(|cause| ScriptError::Parse {
         path: path.to_path_buf(),
-        source,
+        cause,
     })?;
     Ok(file.script)
 }

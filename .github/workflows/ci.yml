@@ -26,6 +26,8 @@ jobs:
       - run: cargo clippy --workspace --all-targets -- -D warnings
       - run: cargo test --workspace
       - run: cargo run -p tack-cli -- --version
+      - run: cargo build --release -p tack-cli
+      - run: target/release/tack --version
 
   build-macos:
     runs-on: macos-latest
@@ -34,3 +36,5 @@ jobs:
       - run: rustup toolchain install stable --profile minimal && rustup default stable
       - run: cargo build --workspace
       - run: cargo run -p tack-cli -- --version
+      - run: cargo build --release -p tack-cli
+      - run: target/release/tack --version

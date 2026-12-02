@@ -16,12 +16,12 @@ use thiserror::Error;
 #[derive(Debug, Error)]
 pub enum WorkspaceError {
     /// The workspace folder itself is missing or unreadable.
-    #[error("the workspace folder {} cannot be used: {source}", path.display())]
+    #[error("the workspace folder {} cannot be used: {cause}", path.display())]
     Root {
         /// The folder.
         path: PathBuf,
         /// The underlying error.
-        source: std::io::Error,
+        cause: std::io::Error,
     },
     /// The path leads outside the workspace.
     #[error(
@@ -49,9 +49,9 @@ impl Workspace {
     /// Uses `root` as the workspace. The folder must exist.
     pub fn new(root: impl AsRef<Path>) -> Result<Self, WorkspaceError> {
         let root = root.as_ref();
-        let failed = |source| WorkspaceError::Root {
+        let failed = |cause| WorkspaceError::Root {
             path: root.to_path_buf(),
-            source,
+            cause,
         };
         Ok(Self {
             root: std::path::absolute(root).map_err(failed)?,

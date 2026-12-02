@@ -19,7 +19,7 @@ use clap::{Args, Parser, Subcommand, ValueEnum};
 
 /// Command-line arguments for `tack`.
 #[derive(Parser)]
-#[command(name = "tack", version, about)]
+#[command(name = "tack", bin_name = "tack", version, about)]
 struct Cli {
     #[command(subcommand)]
     command: Option<Command>,

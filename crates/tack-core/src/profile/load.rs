@@ -114,20 +114,20 @@ pub struct Loaded {
 #[derive(Debug, Error)]
 pub enum ProfileError {
     /// A profile file exists but could not be read.
-    #[error("cannot read the profile file {}: {source}", path.display())]
+    #[error("cannot read the profile file {}: {cause}", path.display())]
     Read {
         /// The file.
         path: PathBuf,
         /// The underlying error.
-        source: std::io::Error,
+        cause: std::io::Error,
     },
     /// A profile file is not valid TOML, or has an unknown or mistyped key.
-    #[error("the profile file {} is not valid: {source}", path.display())]
+    #[error("the profile file {} is not valid: {cause}", path.display())]
     Parse {
         /// The file.
         path: PathBuf,
         /// The underlying error, which names the key and the line.
-        source: toml::de::Error,
+        cause: toml::de::Error,
     },
     /// No layer has a profile of this name.
     #[error(
@@ -378,9 +378,9 @@ fn read_layer(path: &Path) -> Result<Option<Table>, ProfileError> {
     match std::fs::read_to_string(path) {
         Ok(text) => parse(&text, path).map(Some),
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(None),
-        Err(source) => Err(ProfileError::Read {
+        Err(cause) => Err(ProfileError::Read {
             path: path.to_path_buf(),
-            source,
+            cause,
         }),
     }
 }
@@ -388,9 +388,9 @@ fn read_layer(path: &Path) -> Result<Option<Table>, ProfileError> {
 /// Parses one layer, checking it on its own first so that an unknown key is
 /// reported with the file it is in.
 fn parse(text: &str, path: &Path) -> Result<Table, ProfileError> {
-    let invalid = |source| ProfileError::Parse {
+    let invalid = |cause| ProfileError::Parse {
         path: path.to_path_buf(),
-        source,
+        cause,
     };
     // Every setting has a default, so a layer holding only some settings is
     // itself a valid profile. Parsing it as one rejects unknown keys.
