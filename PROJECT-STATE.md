@@ -1,6 +1,6 @@
 # tack: project state
 
-Last updated: 2026-12-03 by session 1 (Phase 1 gate passed, Phase 2 starting)
+Last updated: 2026-12-03 by session 1 (Phase 2 built locally, waiting on CI)
 
 ## Current phase
 Phase 2: tools and permissions
@@ -18,20 +18,38 @@ Phase 2: tools and permissions
 - [ ] Phase 9: live API check (optional, only when the owner asks)
 
 ## In progress
-Phase 2 has not been started. Next concrete step: a tool context (workspace
-root) and the `read` tool with workspace confinement, then scenario 2.
+Phase 2 is done locally on Windows. Its gate is waiting on CI, which is the
+first time the Phase 2 code runs on Linux. Next concrete step: push, check
+the CI run, fix anything Linux shows, and when green tick Phase 2 and start
+Phase 3 (profile loading first).
+
+Phase 2 items:
+- [x] File tools: `read`, `write`, `edit`, `glob`, `grep`
+- [x] `shell` (timeout kills the process tree) and `todo`
+- [x] Schema validation (Phase 1) and output capping
+- [x] Workspace confinement
+- [x] Permission rules and headless `ask` behaviour
+- [x] Environment block in the system prompt (deferred from Phase 1)
+- [ ] CI green on Windows and Linux for these commits
 
 ## Scenario status
-Passing: 1, 29, 30, 31, 33
+Passing (Windows, local): 1 to 15, 29, 30, 31, 33, 34, 40
 Failing: none
-Not yet written: 2 to 28, 32, 34 to 40
+Not yet written: 16 to 28, 32, 35 to 39
+
+Scenarios 11 and 34 each have a Unix file and a Windows file. Only the
+Windows files have run so far; the Unix files first run in CI.
 
 ## Known gaps
-- No skipped or ignored tests.
-- `tack run` has no tools and only the scripted provider (tools arrive in Phase 2, real providers in Phase 7).
-- The system prompt has no environment block yet (Phase 2), and provider errors are never retried (Phase 7). See DECISIONS.md.
-- Cancellation is covered by a unit test in `tack-core`, not yet by a scenario (scenario 34 is in the Phase 2 gate). Ctrl+C in `tack run` is wired up but has no automated test.
+- No skipped or ignored tests. Scenarios 11 and 34 have one file per platform (see DECISIONS.md), so each platform runs its own variant and prints `skip` for the other.
+- `tack run` has only the scripted provider (real providers arrive in Phase 7), and its permissions are hard-coded until profiles exist (Phase 3).
+- Provider errors are never retried (Phase 7).
+- Ctrl+C in `tack run` is wired to cancellation but has no automated test. Cancellation itself is covered by scenario 34 and a unit test.
+- Killing a process tree on Windows misses a grandchild whose parent has already exited (limit of `taskkill /T`, noted in `process.rs`).
+- Shell output from Windows PowerShell 5 that is not UTF-8 is shown with replacement characters.
+- macOS is only built in CI, never tested. The Unix code paths are tested on Linux.
 - CI status is read through the public GitHub REST API because the `gh` CLI is not installed locally.
+- Local Linux check: `cargo clippy --workspace --all-targets --target x86_64-unknown-linux-gnu -- -D warnings` (needs `rustup target add x86_64-unknown-linux-gnu`). It lints the Unix code paths without running them.
 
 ## Last gate result
 Phase 1, 2026-12-03. Passed: scenarios 1, 29, 30, 31, 33.
