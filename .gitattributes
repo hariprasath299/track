@@ -1,0 +1,3 @@
+# Store and check out every text file with LF on all platforms, so fixtures and
+# snapshots are byte-identical on Windows and Unix.
+* text=auto eol=lf
