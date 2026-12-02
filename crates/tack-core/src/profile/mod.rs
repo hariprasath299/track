@@ -24,8 +24,10 @@ use crate::permission::Permissions;
 use crate::tools::shell::ShellSettings;
 
 /// The built-in profiles, embedded at compile time: (name, TOML text).
-pub const BUILTIN: &[(&str, &str)] =
-    &[("default", include_str!("../../../../profiles/default.toml"))];
+pub const BUILTIN: &[(&str, &str)] = &[
+    ("default", include_str!("../../../../profiles/default.toml")),
+    ("plan", include_str!("../../../../profiles/plan.toml")),
+];
 
 /// A complete set of harness settings.
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
@@ -68,6 +70,17 @@ pub enum ProviderKind {
     Anthropic,
     /// Any server speaking the OpenAI Chat Completions API.
     OpenaiCompatible,
+}
+
+impl ProviderKind {
+    /// The name as written in a profile.
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Scripted => "scripted",
+            Self::Anthropic => "anthropic",
+            Self::OpenaiCompatible => "openai-compatible",
+        }
+    }
 }
 
 /// The `[model]` table.

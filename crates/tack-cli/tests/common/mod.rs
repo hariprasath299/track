@@ -9,6 +9,8 @@ pub struct Sandbox {
     pub project: tempfile::TempDir,
     /// The user config folder, passed through `TACK_CONFIG_DIR`.
     pub config: tempfile::TempDir,
+    /// The data folder (sessions, metrics), passed through `TACK_DATA_DIR`.
+    pub data: tempfile::TempDir,
 }
 
 impl Sandbox {
@@ -16,6 +18,7 @@ impl Sandbox {
         Self {
             project: tempfile::tempdir().expect("a temporary folder should be creatable"),
             config: tempfile::tempdir().expect("a temporary folder should be creatable"),
+            data: tempfile::tempdir().expect("a temporary folder should be creatable"),
         }
     }
 
@@ -32,6 +35,7 @@ impl Sandbox {
         Command::new(env!("CARGO_BIN_EXE_tack"))
             .current_dir(self.project.path())
             .env("TACK_CONFIG_DIR", self.config.path())
+            .env("TACK_DATA_DIR", self.data.path())
             .args(arguments)
             .output()
             .expect("the tack binary should start")

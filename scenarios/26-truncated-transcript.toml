@@ -1,0 +1,24 @@
+name = "A transcript with a truncated last line still loads"
+prompt = "What is my name?"
+
+# The file of an earlier session, as tack leaves it when it is killed while
+# writing: the last line stops in the middle.
+transcript = '''
+{"type":"session_started","id":"earlier","workspace":"somewhere","profile":"default","started_at":"2026-12-01 10:00:00"}
+{"type":"message","message":{"role":"user","content":[{"type":"text","text":"My name is Ada."}]}}
+{"type":"message","message":{"role":"assistant","content":[{"type":"text","text":"Hello Ada."}]}}
+{"type":"message","message":{"role":"user","content":[{"type":"text","text":"My favourite col'''
+
+# The complete lines are the history. The cut-off one is gone.
+[[script]]
+text = "Your name is Ada."
+expect_request_contains = [
+    "[user]\nMy name is Ada.\n[assistant]\nHello Ada.\n[user]\nWhat is my name?",
+]
+expect_request_excludes = ["favourite"]
+
+[expect]
+outcome = "finished"
+exit_code = 0
+# The user is told that a line was ignored.
+events = ["warning", "text_delta", "turn_finished", "run_finished"]

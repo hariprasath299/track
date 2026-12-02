@@ -1,0 +1,35 @@
+name = "Undo restores an edited file and removes a created one"
+prompt = "Change keep.txt and add new.txt."
+# After the run, undo once: everything changed since the user's input.
+undo = 1
+
+[profile.permissions]
+default = "allow"
+
+[[files]]
+path = "keep.txt"
+content = "original\n"
+
+[[script]]
+tool_calls = [
+    { name = "read", input = { path = "keep.txt" } },
+    { name = "edit", input = { path = "keep.txt", old_string = "original", new_string = "changed" } },
+    { name = "edit", input = { path = "keep.txt", old_string = "changed", new_string = "changed twice" } },
+    { name = "write", input = { path = "made/new.txt", content = "new\n" } },
+]
+
+# Before the undo, the changes were really made.
+[[script]]
+text = "Both done."
+expect_request_contains = [
+    "[tool_result]\nEdited `keep.txt`: replaced 1 place.\n[tool_result]\nEdited `keep.txt`: replaced 1 place.\n[tool_result]\nCreated `made/new.txt` (4 bytes).",
+]
+
+[expect]
+outcome = "finished"
+exit_code = 0
+absent = ["made/new.txt"]
+
+[[expect.files]]
+path = "keep.txt"
+content = "original\n"

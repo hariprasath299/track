@@ -14,7 +14,7 @@ use tokio::process::Command;
 
 use super::shell::run_and_report;
 use crate::profile::{CustomToolSpec, PLACEHOLDER, ParamSpec};
-use crate::tool::{BoxFuture, Tool, ToolContext, ToolOutput};
+use crate::tool::{BoxFuture, Effects, Tool, ToolContext, ToolOutput};
 
 /// A tool defined by a `[[tools.custom]]` entry.
 pub struct CustomTool {
@@ -55,6 +55,10 @@ impl Tool for CustomTool {
             "required": required,
             "additionalProperties": false
         })
+    }
+
+    fn effects(&self, _input: &Value) -> Effects {
+        Effects::Untracked
     }
 
     fn run<'a>(&'a self, input: Value, context: &'a mut ToolContext) -> BoxFuture<'a, ToolOutput> {

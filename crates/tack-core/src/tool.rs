@@ -92,6 +92,18 @@ impl ToolContext {
     }
 }
 
+/// What a tool call changes outside the conversation. The pipeline uses it
+/// to take undo checkpoints.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Effects {
+    /// Nothing: the tool only looks.
+    None,
+    /// One file in the workspace, given as the model wrote its path.
+    File(String),
+    /// Something tack cannot track or undo, such as whatever a command does.
+    Untracked,
+}
+
 /// Something the model can ask the agent to do.
 pub trait Tool: Send + Sync {
     /// The name the model calls the tool by.
@@ -102,6 +114,11 @@ pub trait Tool: Send + Sync {
 
     /// JSON schema of the input. Input is checked against it before `run`.
     fn input_schema(&self) -> Value;
+
+    /// What a call with this input would change. The default is nothing.
+    fn effects(&self, _input: &Value) -> Effects {
+        Effects::None
+    }
 
     /// Runs the tool. `input` has already passed the schema. A failure is
     /// returned as [`ToolOutput::error`], never as a panic. The future may be

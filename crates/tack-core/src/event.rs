@@ -8,6 +8,7 @@ use serde::Serialize;
 use serde_json::Value;
 
 use crate::hooks::{HookExit, HookPoint};
+use crate::metrics::RunMetrics;
 use crate::model::{StopReason, Usage};
 use crate::tool::BoxFuture;
 
@@ -64,6 +65,15 @@ pub enum AgentEvent {
         /// `failed`, what went wrong. Otherwise empty.
         message: String,
     },
+    /// Older turns were replaced by a summary to make room in the context.
+    Compacted {
+        /// How many messages the summary replaced.
+        messages_replaced: usize,
+        /// The estimated size of the context before, in tokens.
+        tokens_before: u64,
+        /// The estimated size after.
+        tokens_after: u64,
+    },
     /// Something the user should know that is not an error.
     Warning {
         /// The warning.
@@ -83,6 +93,8 @@ pub enum AgentEvent {
         /// How it ended.
         #[serde(flatten)]
         outcome: Outcome,
+        /// The run in numbers.
+        metrics: RunMetrics,
     },
 }
 

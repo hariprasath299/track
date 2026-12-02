@@ -1,0 +1,49 @@
+name = "The `plan` profile denies writes"
+prompt = "Add a changelog."
+
+[flags]
+profile = "plan"
+
+[[files]]
+path = "notes.txt"
+content = "hello\n"
+
+[[script]]
+tool_calls = [
+    { name = "read", input = { path = "notes.txt" } },
+    { name = "write", input = { path = "CHANGELOG.md", content = "# Changes\n" } },
+    { name = "edit", input = { path = "notes.txt", old_string = "hello", new_string = "bye" } },
+    { name = "shell", input = { command = "echo hi" } },
+]
+
+# Looking is allowed. Changing is denied by rule, so nobody is asked.
+[[script]]
+text = "Here is my plan: create CHANGELOG.md with a heading."
+expect_request_contains = [
+    "You are in plan mode.",
+    "[tool_result]\n     1\thello\n",
+    "[tool_result error]\nPermission denied: a rule in the profile forbids this call to `write`.",
+    "[tool_result error]\nPermission denied: a rule in the profile forbids this call to `edit`.",
+    "[tool_result error]\nPermission denied: a rule in the profile forbids this call to `shell`.",
+]
+
+[expect]
+outcome = "finished"
+exit_code = 0
+events = [
+    "tool_started", "tool_finished",
+    "tool_started", "tool_finished",
+    "tool_started", "tool_finished",
+    "tool_started", "tool_finished",
+    "turn_finished",
+    "text_delta", "turn_finished",
+    "run_finished",
+]
+absent = ["CHANGELOG.md"]
+
+[expect.config]
+name = "plan"
+
+[[expect.files]]
+path = "notes.txt"
+content = "hello\n"

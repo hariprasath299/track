@@ -30,7 +30,8 @@ text = "Read it, and the linter has a complaint."
 expect_request_contains = [
     "[tool_result]\n     1\thello\n\n\n[post_tool hook feedback]\nlint: line 1 is too long",
     '"event":"post_tool"',
-    '"session_id":"scenario"',
+    # Session ids begin with the date the session started.
+    '"session_id":"2',
     '"profile":"default"',
     '"tool_name":"read"',
     '"tool_input":{"path":"notes.txt"}',

@@ -1,0 +1,48 @@
+# The built-in `plan` profile: look, think, and propose. Change nothing.
+#
+# It is the `default` profile with three tools denied and a line added to the
+# prompt. Nothing in tack's code knows about "plan mode": this file is all
+# there is to it, which makes it a small example of what a profile can do.
+#
+# Use it with `tack run --profile plan "<prompt>"`, or `/profile plan` in the
+# full-screen interface, then switch back to `default` to act on the plan.
+
+name = "plan"
+description = "Investigate and propose a plan without changing anything"
+extends = "default"
+
+[prompt]
+append = "You are in plan mode. Investigate the task by reading and searching, then propose a step-by-step plan for the user to approve. Do not try to change files or run commands: the write, edit, and shell tools are denied in this mode."
+
+[permissions]
+default = "ask"
+
+# This list replaces the one in `default`, so the rules that allow looking
+# are repeated.
+[[permissions.rules]]
+tool = "read"
+action = "allow"
+
+[[permissions.rules]]
+tool = "glob"
+action = "allow"
+
+[[permissions.rules]]
+tool = "grep"
+action = "allow"
+
+[[permissions.rules]]
+tool = "todo"
+action = "allow"
+
+[[permissions.rules]]
+tool = "write"
+action = "deny"
+
+[[permissions.rules]]
+tool = "edit"
+action = "deny"
+
+[[permissions.rules]]
+tool = "shell"
+action = "deny"

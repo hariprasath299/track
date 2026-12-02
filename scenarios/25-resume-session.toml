@@ -1,0 +1,20 @@
+name = "A resumed session continues with its history"
+prompt = "My name is Ada."
+# After the first run a new agent is built, as a new `tack` process would
+# build one. It resumes the saved session and is sent this.
+resume_prompt = "What is my name?"
+
+[[script]]
+text = "Hello Ada."
+
+[[script]]
+text = "Your name is Ada."
+expect_request_contains = [
+    "[user]\nMy name is Ada.\n[assistant]\nHello Ada.\n[user]\nWhat is my name?",
+]
+
+# These describe the second run.
+[expect]
+outcome = "finished"
+exit_code = 0
+events = ["text_delta", "turn_finished", "run_finished"]

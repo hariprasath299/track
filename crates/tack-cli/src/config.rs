@@ -8,11 +8,16 @@ use std::path::PathBuf;
 
 use anyhow::{Context as _, bail};
 use tack_core::profile::{self, Flags, Loaded, Sources, Trust};
+use tack_core::session::Store;
 
 /// Set this environment variable to use a different folder for tack's user
 /// configuration (profiles and the list of trusted projects). Tests use it
 /// to stay away from the real one.
 const CONFIG_DIR_VARIABLE: &str = "TACK_CONFIG_DIR";
+
+/// Set this environment variable to use a different folder for tack's data
+/// (saved sessions and the metrics log).
+const DATA_DIR_VARIABLE: &str = "TACK_DATA_DIR";
 
 /// The starter profile written by `tack init`.
 const STARTER_PROFILE: &str = include_str!("../init/default.toml");
@@ -37,6 +42,32 @@ pub fn sources() -> anyhow::Result<Sources> {
         user_dir,
         workspace,
     })
+}
+
+/// The folder for tack's own data: saved sessions and the metrics log.
+pub fn data_dir() -> anyhow::Result<PathBuf> {
+    if let Some(dir) = std::env::var_os(DATA_DIR_VARIABLE) {
+        return Ok(PathBuf::from(dir));
+    }
+    let dirs = directories::BaseDirs::new()
+        .context("cannot find your home folder. Set TACK_DATA_DIR to a folder for tack's data")?;
+    Ok(dirs.data_dir().join("tack"))
+}
+
+/// `tack sessions list`: the sessions saved for the current folder.
+pub fn sessions() -> anyhow::Result<()> {
+    let workspace = std::env::current_dir().context("cannot find the current folder")?;
+    let sessions = Store::new(&data_dir()?).list(&workspace);
+    if sessions.is_empty() {
+        println!("No sessions have been saved for this folder.");
+    }
+    for session in sessions {
+        // One line each: a long first prompt is cut short.
+        let prompt: String = session.first_prompt.chars().take(60).collect();
+        let prompt = prompt.replace('\n', " ");
+        println!("{}  {}  {prompt}", session.id, session.started_at);
+    }
+    Ok(())
 }
 
 /// Loads a profile, and warns on standard error if the project defines

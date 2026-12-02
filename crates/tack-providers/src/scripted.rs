@@ -42,6 +42,9 @@ pub struct ScriptStep {
     /// See [`request_text`] for what is searched.
     #[serde(default)]
     pub expect_request_contains: Vec<String>,
+    /// Pieces of text that must not appear in the request this step answers.
+    #[serde(default)]
+    pub expect_request_excludes: Vec<String>,
 }
 
 /// One tool call in a scripted reply.
@@ -160,6 +163,15 @@ fn step_events(step: &ScriptStep, number: usize, request: &ModelRequest) -> Vec<
         if !seen.contains(expected.as_str()) {
             return vec![ModelEvent::Error(format!(
                 "scripted provider: request {number} does not contain {expected:?}. The request was:\n{seen}"
+            ))];
+        }
+    }
+
+    for unexpected in &step.expect_request_excludes {
+        if seen.contains(unexpected.as_str()) {
+            return vec![ModelEvent::Error(format!(
+                "scripted provider: request {number} contains {unexpected:?}, which it must \
+                 not. The request was:\n{seen}"
             ))];
         }
     }
@@ -321,6 +333,17 @@ mod tests {
             [ModelEvent::Error(message)] => {
                 assert!(message.contains("does not contain \"absent\""));
                 assert!(message.contains("[user]\npresent"));
+            }
+            other => panic!("expected one error, got {other:?}"),
+        }
+
+        let provider = ScriptedProvider::new(vec![ScriptStep {
+            expect_request_excludes: vec!["present".to_string()],
+            ..ScriptStep::default()
+        }]);
+        match &collect(provider.stream(request("present"))).await[..] {
+            [ModelEvent::Error(message)] => {
+                assert!(message.contains("contains \"present\", which it must not"));
             }
             other => panic!("expected one error, got {other:?}"),
         }

@@ -606,12 +606,35 @@ mod tests {
     }
 
     #[test]
+    fn the_plan_profile_is_the_default_with_changes_denied() {
+        use crate::permission::Action;
+        use serde_json::json;
+
+        let dirs = Dirs::new();
+        let plan = dirs.load("plan").unwrap().profile;
+        assert_eq!(plan.name, "plan");
+        assert!(plan.prompt.append.contains("plan mode"));
+        // Inherited from `default`.
+        assert_eq!(plan.loop_settings.max_turns, 50);
+
+        let workspace = crate::workspace::Workspace::new(&dirs.sources.workspace).unwrap();
+        let decide = |tool: &str| plan.permissions.decide(tool, &json!({}), &workspace);
+        for denied in ["write", "edit", "shell"] {
+            assert_eq!(decide(denied), Action::Deny, "{denied}");
+        }
+        for allowed in ["read", "glob", "grep", "todo"] {
+            assert_eq!(decide(allowed), Action::Allow, "{allowed}");
+        }
+    }
+
+    #[test]
     fn lists_profiles_with_their_layers() {
         let dirs = Dirs::new();
         dirs.user("default", "");
         dirs.project("review", "");
         let listed = list(&dirs.sources);
         assert_eq!(listed["default"], ["built-in", "user"]);
+        assert_eq!(listed["plan"], ["built-in"]);
         assert_eq!(listed["review"], ["project"]);
     }
 }

@@ -5,12 +5,12 @@
 //! something that receives events and answers permission requests, and turn
 //! the outcome into an exit code.
 //!
-//! The model's text goes to stdout. Everything else (tool activity, hook
-//! results, warnings, errors) goes to stderr, so stdout can be piped.
+//! In the default output mode the model's text goes to stdout and everything
+//! else (tool activity, hook results, warnings, errors) goes to stderr, so
+//! stdout can be piped.
 
 use std::io::Write as _;
 use std::path::Path;
-use std::time::{SystemTime, UNIX_EPOCH};
 
 use anyhow::{Context as _, bail};
 use tack_core::agent::Agent;
@@ -19,14 +19,16 @@ use tack_core::event::{
     AgentEvent, Frontend, Outcome, PermissionReply, PermissionRequest, ToolStatus,
 };
 use tack_core::hooks::HookExit;
+use tack_core::metrics::{self, RunMetrics};
 use tack_core::model::Provider;
 use tack_core::profile::{Flags, ModelSection, ProviderKind, Trust};
+use tack_core::session::Store;
 use tack_core::tool::BoxFuture;
 use tack_core::workspace::Workspace;
 use tack_providers::scripted::{ScriptedProvider, load_script};
 
-use crate::RunArgs;
 use crate::config;
+use crate::{Output, RunArgs};
 
 /// Runs one prompt and returns the process exit code.
 pub async fn run(args: RunArgs) -> anyhow::Result<u8> {
@@ -46,7 +48,28 @@ pub async fn run(args: RunArgs) -> anyhow::Result<u8> {
     let current_dir = std::env::current_dir().context("cannot find the current folder")?;
     let workspace = Workspace::new(current_dir)?;
     let provider = provider(&profile.model)?;
-    let mut agent = Agent::new(provider, profile, workspace, new_session_id())?;
+
+    // Every run is saved as a session: a new one, or an earlier one continued.
+    let data_dir = config::data_dir()?;
+    let store = Store::new(&data_dir);
+    let (restored, transcript) = match &args.resume {
+        None => (None, store.create(workspace.root(), &profile.name)?),
+        Some(id) => {
+            let id = if id.is_empty() {
+                store.latest(workspace.root())?
+            } else {
+                id.clone()
+            };
+            let (restored, transcript) = store.resume(workspace.root(), &id)?;
+            (Some(restored), transcript)
+        }
+    };
+
+    let mut agent = Agent::new(provider, profile, workspace, transcript.id().to_string())?;
+    agent.record_to(transcript);
+    if let Some(restored) = restored {
+        agent.restore(restored);
+    }
 
     // Ctrl+C cancels the run instead of killing the process, so the run ends
     // with the "cancelled" outcome and its exit code, and a running command
@@ -59,8 +82,18 @@ pub async fn run(args: RunArgs) -> anyhow::Result<u8> {
         }
     });
 
-    let mut frontend = TextFrontend::default();
+    let mut frontend = HeadlessFrontend::new(args.output);
     let outcome = agent.run(&args.prompt, &mut frontend, &cancel).await;
+
+    if let Some(run_metrics) = &frontend.metrics {
+        let log = data_dir.join("metrics.jsonl");
+        if let Err(error) = metrics::append(&log, run_metrics) {
+            eprintln!(
+                "warning: cannot write to the metrics log {}: {error}",
+                log.display()
+            );
+        }
+    }
     Ok(outcome.exit_code())
 }
 
@@ -85,25 +118,27 @@ fn provider(model: &ModelSection) -> anyhow::Result<Box<dyn Provider>> {
     }
 }
 
-/// An identifier for a new session: the time in milliseconds and the process
-/// id, in hexadecimal.
-// ponytail: unique enough for one user on one machine. Phase 4 (sessions)
-// decides whether transcripts need something stronger.
-fn new_session_id() -> String {
-    let millis = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map_or(0, |since| since.as_millis());
-    format!("{millis:x}-{:x}", std::process::id())
-}
-
-/// Prints events as plain text.
-#[derive(Default)]
-struct TextFrontend {
-    /// True while stdout is part-way through a line of model text.
+/// Prints a run in one of the three output modes.
+struct HeadlessFrontend {
+    output: Output,
+    /// Text mode: true while stdout is part-way through a line of model text.
     mid_line: bool,
+    /// JSON mode: the model's text so far.
+    text: String,
+    /// The run's metrics, once it has finished.
+    metrics: Option<RunMetrics>,
 }
 
-impl TextFrontend {
+impl HeadlessFrontend {
+    fn new(output: Output) -> Self {
+        Self {
+            output,
+            mid_line: false,
+            text: String::new(),
+            metrics: None,
+        }
+    }
+
     /// Ends the current line of model text, if there is one.
     fn end_line(&mut self) {
         if self.mid_line {
@@ -111,11 +146,35 @@ impl TextFrontend {
             self.mid_line = false;
         }
     }
+
+    /// Prints the single object of `--output json`: the metrics, as written
+    /// to the metrics log, plus the model's text.
+    fn print_json_result(&self, metrics: &RunMetrics) {
+        let mut object = serde_json::to_value(metrics).unwrap_or_default();
+        if let Some(fields) = object.as_object_mut() {
+            fields.insert("text".to_string(), self.text.clone().into());
+        }
+        println!("{object}");
+    }
 }
 
-impl Frontend for TextFrontend {
+impl Frontend for HeadlessFrontend {
     fn on_event(&mut self, event: &AgentEvent) {
+        if let AgentEvent::RunFinished { metrics, .. } = event {
+            self.metrics = Some(metrics.clone());
+        }
+        if self.output == Output::StreamJson {
+            // The events say everything, so nothing goes to stderr.
+            if let Ok(line) = serde_json::to_string(event) {
+                println!("{line}");
+            }
+            return;
+        }
+
         match event {
+            AgentEvent::TextDelta { text } if self.output == Output::Json => {
+                self.text.push_str(text);
+            }
             AgentEvent::TextDelta { text } => {
                 print!("{text}");
                 // If stdout is closed there is nobody to tell, so a failed
@@ -167,12 +226,29 @@ impl Frontend for TextFrontend {
                 };
                 eprintln!("[hook] `{command}` {what}: {message}");
             }
+            AgentEvent::Compacted {
+                messages_replaced,
+                tokens_before,
+                tokens_after,
+            } => {
+                self.end_line();
+                eprintln!(
+                    "[context] summarised {messages_replaced} older messages \
+                     (about {tokens_before} tokens down to {tokens_after})"
+                );
+            }
             AgentEvent::Warning { message } => {
                 self.end_line();
                 eprintln!("warning: {message}");
             }
-            AgentEvent::TurnFinished { .. } => self.end_line(),
-            AgentEvent::RunFinished { outcome } => {
+            AgentEvent::TurnFinished { .. } => {
+                self.end_line();
+                // In JSON mode, keep the text of separate turns apart.
+                if !self.text.is_empty() && !self.text.ends_with('\n') {
+                    self.text.push('\n');
+                }
+            }
+            AgentEvent::RunFinished { outcome, metrics } => {
                 self.end_line();
                 match outcome {
                     Outcome::Finished => {}
@@ -181,6 +257,9 @@ impl Frontend for TextFrontend {
                     }
                     Outcome::Error { message } => eprintln!("error: {message}"),
                     Outcome::Cancelled => eprintln!("cancelled"),
+                }
+                if self.output == Output::Json {
+                    self.print_json_result(metrics);
                 }
             }
         }

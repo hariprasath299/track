@@ -1,0 +1,55 @@
+name = "The metrics line has correct counts for a run with tool calls, a denial, and a hook block"
+prompt = "Do several things."
+
+[flags]
+trust_project = true
+
+[profile.permissions]
+default = "allow"
+
+# The denial: a rule.
+[[profile.permissions.rules]]
+tool = "write"
+action = "deny"
+
+# The hook block: exit code 2.
+[[profile.hooks.pre_tool]]
+match = "shell"
+command = ["{helper}", "exit", "2", "", "no shell today"]
+
+[[files]]
+path = "notes.txt"
+content = "hello\n"
+
+[[script]]
+tool_calls = [
+    { name = "read", input = { path = "notes.txt" } },
+    { name = "read", input = { path = "notes.txt" } },
+    { name = "write", input = { path = "x.txt", content = "x" } },
+    { name = "shell", input = { command = "echo hi" } },
+    { name = "echo", input = { text = "hi" } },
+]
+usage = { input_tokens = 100, output_tokens = 20 }
+
+[[script]]
+text = "Done."
+usage = { input_tokens = 150, output_tokens = 5 }
+
+[expect]
+outcome = "finished"
+exit_code = 0
+
+[expect.metrics]
+profile = "default"
+provider = "scripted"
+outcome = "finished"
+turns = 2
+"tool_calls.read" = 2
+"tool_calls.write" = 1
+"tool_calls.shell" = 1
+"tool_calls.echo" = 1
+denials = 1
+hook_blocks = 1
+compactions = 0
+input_tokens = 250
+output_tokens = 25

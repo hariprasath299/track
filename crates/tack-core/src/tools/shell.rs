@@ -12,7 +12,7 @@ use tokio::process::Command;
 
 use super::parse_input;
 use crate::process;
-use crate::tool::{BoxFuture, Tool, ToolContext, ToolOutput};
+use crate::tool::{BoxFuture, Effects, Tool, ToolContext, ToolOutput};
 
 /// The `shell` setting of a profile.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
@@ -120,6 +120,10 @@ impl Tool for ShellTool {
             "required": ["command"],
             "additionalProperties": false
         })
+    }
+
+    fn effects(&self, _input: &Value) -> Effects {
+        Effects::Untracked
     }
 
     fn run<'a>(&'a self, input: Value, context: &'a mut ToolContext) -> BoxFuture<'a, ToolOutput> {

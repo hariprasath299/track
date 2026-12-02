@@ -3,7 +3,7 @@
 //! This crate exists to turn a command line into calls on `tack-core`, so the
 //! core never has to know how it was started. Argument parsing is here;
 //! `tack run` is in [`headless`]; the commands that inspect and create
-//! profiles are in [`config`].
+//! profiles, and list sessions, are in [`config`].
 
 #![forbid(unsafe_code)]
 
@@ -13,7 +13,7 @@ mod headless;
 use std::path::PathBuf;
 use std::process::ExitCode;
 
-use clap::{Args, Parser, Subcommand};
+use clap::{Args, Parser, Subcommand, ValueEnum};
 
 /// Command-line arguments for `tack`.
 #[derive(Parser)]
@@ -40,6 +40,10 @@ enum Command {
     /// List the profiles that can be used.
     #[command(subcommand)]
     Profiles(ProfilesCommand),
+
+    /// List the saved sessions of this folder.
+    #[command(subcommand)]
+    Sessions(SessionsCommand),
 }
 
 /// Arguments of `tack run`.
@@ -52,9 +56,24 @@ struct RunArgs {
     #[arg(long, value_name = "NAME", default_value = "default")]
     profile: String,
 
+    /// Continue an earlier session of this folder: the most recent one, or
+    /// the one named with `--resume=ID` (see `tack sessions list`).
+    #[arg(
+        long,
+        value_name = "ID",
+        num_args = 0..=1,
+        require_equals = true,
+        default_missing_value = ""
+    )]
+    resume: Option<String>,
+
     /// Stop after this many turns (model calls). Overrides the profile.
     #[arg(long, value_name = "N")]
     max_turns: Option<u32>,
+
+    /// What to print on standard output.
+    #[arg(long, value_enum, default_value_t = Output::Text)]
+    output: Output,
 
     /// Load the hooks and custom tools this project's profile defines.
     /// Without this flag they are loaded only if the project was trusted before.
@@ -65,6 +84,17 @@ struct RunArgs {
     /// Overrides the profile.
     #[arg(long, value_name = "FILE")]
     script: Option<PathBuf>,
+}
+
+/// What `tack run` prints on standard output.
+#[derive(Clone, Copy, PartialEq, Eq, ValueEnum)]
+enum Output {
+    /// The model's text.
+    Text,
+    /// One JSON object when the run ends: its metrics, plus the model's text.
+    Json,
+    /// Every event as it happens, one JSON object per line.
+    StreamJson,
 }
 
 #[derive(Subcommand)]
@@ -92,6 +122,12 @@ enum ProfilesCommand {
     List,
 }
 
+#[derive(Subcommand)]
+enum SessionsCommand {
+    /// List this folder's sessions, oldest first.
+    List,
+}
+
 #[tokio::main]
 async fn main() -> ExitCode {
     let result = match Cli::parse().command {
@@ -104,6 +140,7 @@ async fn main() -> ExitCode {
             config::validate(&profile).map(|()| 0)
         }
         Some(Command::Profiles(ProfilesCommand::List)) => config::list().map(|()| 0),
+        Some(Command::Sessions(SessionsCommand::List)) => config::sessions().map(|()| 0),
         None => {
             println!("The full-screen interface is not built yet. Try `tack run --help`.");
             Ok(0)

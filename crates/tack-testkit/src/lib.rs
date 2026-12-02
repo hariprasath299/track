@@ -12,6 +12,9 @@
 //! prompt = "The user's input"
 //! # platform = "unix"         run only on unix or only on windows
 //! # cancel_after_ms = 500     cancel the run this long after it starts
+//! # resume_prompt = "..."     then start again, resume the session, and send this
+//! # transcript = '''...'''    an earlier session's file, to resume instead of starting fresh
+//! # undo = 1                  after the run, undo this many times
 //!
 //! [profile]                   # the project's `default` profile, as in a profile file
 //! [profile.permissions]       # (the built-in default is "ask", which the
@@ -20,6 +23,7 @@
 //! [user_profile]              # the user's `default` profile, same shape
 //!
 //! [flags]                     # command-line flags
+//! profile = "plan"            # the profile to load; "default" when left out
 //! max_turns = 2
 //! trust_project = true        # needed for the project's hooks and custom tools to load
 //!
@@ -50,14 +54,20 @@
 //! settle_ms = 3000            # wait this long before checking files
 //! [expect.config]             # values of the merged profile, by dotted key
 //! "loop.max_turns" = 2
+//! [expect.metrics]            # values of the run's metrics, by dotted key
+//! "tool_calls.read" = 1
 //! [[expect.files]]            # workspace files that must have exactly this content
 //! path = "notes.txt"
 //! content = "hello\n"
 //! ```
 //!
-//! The run loads the profile `default` through the real loader: the built-in
-//! profile, then `[user_profile]`, then `[profile]`, then `[flags]`. A profile
-//! that fails to load counts as a run with the outcome `error` and no events.
+//! The run loads the profile through the real loader: the built-in profile,
+//! then `[user_profile]`, then `[profile]`, then `[flags]`. A profile that
+//! fails to load counts as a run with the outcome `error` and no events.
+//!
+//! Every run is saved to a session file, as `tack run` does. With
+//! `resume_prompt`, the expectations describe the second run. With `undo`,
+//! files are checked after the undo.
 //!
 //! In `[profile]` and `[user_profile]`, the text `{helper}` is replaced by the
 //! path of the `tack-test-helper` program, for use as a hook or custom tool
@@ -78,6 +88,7 @@
 #![forbid(unsafe_code)]
 
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 use std::time::Duration;
 
 use serde::Deserialize;
@@ -85,7 +96,10 @@ use serde_json::{Value, json};
 use tack_core::agent::Agent;
 use tack_core::cancel::CancelToken;
 use tack_core::event::{AgentEvent, Frontend, Outcome, PermissionReply, PermissionRequest};
+use tack_core::metrics::RunMetrics;
+use tack_core::model::{ModelRequest, ModelStream, Provider};
 use tack_core::profile::{self, Flags, Profile, Sources, Trust};
+use tack_core::session::Store;
 use tack_core::tool::{BoxFuture, Tool, ToolContext, ToolOutput};
 use tack_core::workspace::Workspace;
 use tack_providers::scripted::{ScriptStep, ScriptedProvider};
@@ -106,6 +120,15 @@ pub struct Scenario {
     pub platform: Option<Platform>,
     /// If set, the run is cancelled this many milliseconds after it starts.
     pub cancel_after_ms: Option<u64>,
+    /// If set: after the first run, a new agent resumes the session and is
+    /// sent this. The expectations then describe that second run.
+    pub resume_prompt: Option<String>,
+    /// If set: the content of an earlier session's file. The run resumes
+    /// that session instead of starting a new one.
+    pub transcript: Option<String>,
+    /// How many times to undo after the run.
+    #[serde(default)]
+    pub undo: u32,
     /// The project's `default` profile. Not written when empty.
     #[serde(default)]
     pub profile: toml::Table,
@@ -156,6 +179,8 @@ impl Scenario {
 #[derive(Debug, Default, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ScenarioFlags {
+    /// `--profile`. The profile `default` when left out.
+    pub profile: Option<String>,
     /// `--max-turns`.
     pub max_turns: Option<u32>,
     /// `--trust-project`.
@@ -192,6 +217,9 @@ pub struct Expect {
     /// Values the merged profile must have, by dotted key.
     #[serde(default)]
     pub config: toml::Table,
+    /// Values the run's metrics must have, by dotted key.
+    #[serde(default)]
+    pub metrics: toml::Table,
     /// Workspace files that must exist with exactly this content.
     #[serde(default)]
     pub files: Vec<FileSpec>,
@@ -260,6 +288,8 @@ struct Observed {
     profile: Option<Profile>,
     /// Whether the project's commands were loaded, if it defines any.
     project_trusted: Option<bool>,
+    /// The metrics of the run, from its last event.
+    metrics: Option<RunMetrics>,
 }
 
 async fn run_unlimited(scenario: &Scenario, helper: &Path) -> std::io::Result<Vec<String>> {
@@ -304,6 +334,7 @@ async fn observe(scenario: &Scenario, sources: &Sources) -> std::io::Result<Obse
         events: Vec::new(),
         profile: None,
         project_trusted: None,
+        metrics: None,
     };
 
     let flags = Flags {
@@ -315,26 +346,17 @@ async fn observe(scenario: &Scenario, sources: &Sources) -> std::io::Result<Obse
     } else {
         Trust::StoredOnly
     };
-    let loaded = match profile::load("default", sources, &flags, trust) {
+    let name = scenario.flags.profile.as_deref().unwrap_or("default");
+    let loaded = match profile::load(name, sources, &flags, trust) {
         Ok(loaded) => loaded,
         Err(error) => return Ok(failed_before_start(error.to_string())),
     };
     let project_trusted = loaded.project_commands.map(|commands| commands.trusted);
 
-    let workspace = Workspace::new(&sources.workspace).map_err(std::io::Error::other)?;
-    let provider = ScriptedProvider::new(scenario.script.clone());
-    let mut agent = match Agent::new(
-        Box::new(provider),
-        loaded.profile,
-        workspace,
-        "scenario".to_string(),
-    ) {
-        Ok(agent) => agent,
-        Err(error) => return Ok(failed_before_start(error.to_string())),
-    };
-    agent.register_tool(Box::new(EchoTool));
-
-    // Run, cancelling part-way if the scenario asks for it.
+    // Sessions are saved as `tack run` saves them, in a folder of their own.
+    let data_dir = tempfile::tempdir()?;
+    let store = Store::new(data_dir.path());
+    let provider = Arc::new(ScriptedProvider::new(scenario.script.clone()));
     let cancel = CancelToken::new();
     if let Some(delay) = scenario.cancel_after_ms {
         let cancel = cancel.clone();
@@ -343,14 +365,84 @@ async fn observe(scenario: &Scenario, sources: &Sources) -> std::io::Result<Obse
             cancel.cancel();
         });
     }
-    let mut recorder = Recorder::default();
-    let outcome = agent.run(&scenario.prompt, &mut recorder, &cancel).await;
-    Ok(Observed {
-        outcome,
-        events: recorder.events,
-        profile: Some(agent.profile().clone()),
-        project_trusted,
-    })
+
+    // One pass per prompt. Each pass builds a new agent, as a new `tack`
+    // process would. The second pass, if there is one, resumes the session.
+    let mut prompts = vec![(scenario.prompt.as_str(), scenario.transcript.is_some())];
+    prompts.extend(
+        scenario
+            .resume_prompt
+            .as_deref()
+            .map(|prompt| (prompt, true)),
+    );
+    if let Some(transcript) = &scenario.transcript {
+        let file = store.file(&sources.workspace, "earlier");
+        if let Some(folder) = file.parent() {
+            std::fs::create_dir_all(folder)?;
+        }
+        std::fs::write(file, transcript)?;
+    }
+
+    let mut observed = failed_before_start("the scenario has no prompt".to_string());
+    for (prompt, resume) in prompts {
+        let (restored, transcript) = if resume {
+            let id = store
+                .latest(&sources.workspace)
+                .map_err(std::io::Error::other)?;
+            let (restored, transcript) = store
+                .resume(&sources.workspace, &id)
+                .map_err(std::io::Error::other)?;
+            (Some(restored), transcript)
+        } else {
+            let transcript = store
+                .create(&sources.workspace, name)
+                .map_err(std::io::Error::other)?;
+            (None, transcript)
+        };
+
+        let workspace = Workspace::new(&sources.workspace).map_err(std::io::Error::other)?;
+        let mut agent = match Agent::new(
+            Box::new(Shared(Arc::clone(&provider))),
+            loaded.profile.clone(),
+            workspace,
+            transcript.id().to_string(),
+        ) {
+            Ok(agent) => agent,
+            Err(error) => return Ok(failed_before_start(error.to_string())),
+        };
+        agent.register_tool(Box::new(EchoTool));
+        agent.record_to(transcript);
+        if let Some(restored) = restored {
+            agent.restore(restored);
+        }
+
+        let mut recorder = Recorder::default();
+        let outcome = agent.run(prompt, &mut recorder, &cancel).await;
+        for _ in 0..scenario.undo {
+            agent.undo();
+        }
+        let metrics = recorder.events.iter().find_map(|event| match event {
+            AgentEvent::RunFinished { metrics, .. } => Some(metrics.clone()),
+            _ => None,
+        });
+        observed = Observed {
+            outcome,
+            events: recorder.events,
+            profile: Some(agent.profile().clone()),
+            project_trusted,
+            metrics,
+        };
+    }
+    Ok(observed)
+}
+
+/// Lets several agents, one after another, draw on one script.
+struct Shared(Arc<ScriptedProvider>);
+
+impl Provider for Shared {
+    fn stream(&self, request: ModelRequest) -> ModelStream {
+        self.0.stream(request)
+    }
 }
 
 fn write_files(root: &Path, files: &[FileSpec]) -> std::io::Result<()> {
@@ -463,22 +555,35 @@ fn compare_run(expect: &Expect, observed: &Observed) -> Vec<String> {
             observed.project_trusted
         ));
     }
-    if !expect.config.is_empty() {
-        let merged = observed
-            .profile
-            .as_ref()
-            .and_then(|profile| toml::Value::try_from(profile).ok());
-        for (key, expected) in &expect.config {
-            let actual = merged.as_ref().and_then(|merged| {
-                key.split('.')
-                    .try_fold(merged, |value, part| value.get(part))
-            });
-            if actual != Some(expected) {
-                problems.push(format!("config {key}: expected {expected}, got {actual:?}"));
-            }
+    let profile = observed
+        .profile
+        .as_ref()
+        .and_then(|profile| toml::Value::try_from(profile).ok());
+    compare_values("config", &expect.config, profile.as_ref(), &mut problems);
+    let metrics = observed
+        .metrics
+        .as_ref()
+        .and_then(|metrics| toml::Value::try_from(metrics).ok());
+    compare_values("metrics", &expect.metrics, metrics.as_ref(), &mut problems);
+    problems
+}
+
+/// Checks that `actual` holds each expected value at its dotted key.
+fn compare_values(
+    what: &str,
+    expected: &toml::Table,
+    actual: Option<&toml::Value>,
+    problems: &mut Vec<String>,
+) {
+    for (key, expected) in expected {
+        let found = actual.and_then(|actual| {
+            key.split('.')
+                .try_fold(actual, |value, part| value.get(part))
+        });
+        if found != Some(expected) {
+            problems.push(format!("{what} {key}: expected {expected}, got {found:?}"));
         }
     }
-    problems
 }
 
 fn compare_files(expect: &Expect, workspace: &Path, problems: &mut Vec<String>) {

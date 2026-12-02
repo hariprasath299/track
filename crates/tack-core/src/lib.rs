@@ -14,10 +14,12 @@
 
 pub mod agent;
 pub mod cancel;
+pub mod context;
 pub mod environment;
 pub mod event;
 pub mod hooks;
 pub mod message;
+pub mod metrics;
 pub mod model;
 pub mod output;
 pub mod permission;
@@ -25,6 +27,9 @@ pub mod pipeline;
 pub mod process;
 pub mod profile;
 pub mod schema;
+pub mod session;
+pub mod time;
 pub mod tool;
 pub mod tools;
+pub mod undo;
 pub mod workspace;

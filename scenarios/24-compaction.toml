@@ -1,0 +1,60 @@
+name = "Compaction triggers at the threshold and keeps tool request and result pairs together"
+prompt = "Echo twice."
+
+[profile.permissions]
+default = "allow"
+
+# A tiny window: 1000 tokens, compacted at half of that. With no token counts
+# from the provider, tokens are estimated as characters divided by four, so
+# each 800-character echo below (request plus result) costs about 400.
+[profile.context]
+window_tokens = 1000
+compact_at = 0.5
+keep_recent_turns = 1
+
+# Turn 1. Afterwards the estimate is already over 500, but there is only one
+# turn, and one turn is kept, so there is nothing to summarise yet.
+[[script]]
+tool_calls = [{ name = "echo", input = { text = "ALPHAaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" } }]
+
+# Turn 2.
+[[script]]
+tool_calls = [{ name = "echo", input = { text = "BETAbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb" } }]
+
+# Before turn 3 the agent compacts. This step is the model call that writes
+# the summary: it is given turn 1 (and the user's input) and not turn 2.
+[[script]]
+text = "SUMMARY: the user asked for two echoes, and the first one returned ALPHA."
+expect_request_contains = [
+    "Summarise this conversation:",
+    "User: Echo twice.",
+    "Agent called the tool `echo` with",
+    "Tool result: ALPHAaaaa",
+]
+expect_request_excludes = ["BETA"]
+
+# Turn 3 sees the summary in place of turn 1, and turn 2 whole: the tool
+# request and its result are both there.
+[[script]]
+text = "Done."
+expect_request_contains = [
+    "[user]\n[Summary of the earlier part of this conversation]\nSUMMARY: the user asked",
+    "[tool_use echo]\n{\"text\":\"BETAbbbb",
+    "[tool_result]\nBETAbbbb",
+]
+expect_request_excludes = ["ALPHAaaaa", "Echo twice."]
+
+[expect]
+outcome = "finished"
+exit_code = 0
+events = [
+    "tool_started", "tool_finished", "turn_finished",
+    "tool_started", "tool_finished", "turn_finished",
+    "compacted",
+    "text_delta", "turn_finished",
+    "run_finished",
+]
+
+[expect.metrics]
+compactions = 1
+turns = 3

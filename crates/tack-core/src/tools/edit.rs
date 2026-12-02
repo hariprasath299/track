@@ -8,7 +8,7 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 
 use super::{content_hash, parse_input};
-use crate::tool::{BoxFuture, Tool, ToolContext, ToolOutput};
+use crate::tool::{BoxFuture, Effects, Tool, ToolContext, ToolOutput};
 
 #[derive(Deserialize)]
 struct Input {
@@ -58,6 +58,13 @@ impl Tool for EditTool {
             "required": ["path", "old_string", "new_string"],
             "additionalProperties": false
         })
+    }
+
+    fn effects(&self, input: &Value) -> Effects {
+        match input.get("path").and_then(Value::as_str) {
+            Some(path) => Effects::File(path.to_string()),
+            None => Effects::None,
+        }
     }
 
     fn run<'a>(&'a self, input: Value, context: &'a mut ToolContext) -> BoxFuture<'a, ToolOutput> {

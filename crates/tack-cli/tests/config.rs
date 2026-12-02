@@ -84,7 +84,7 @@ fn profiles_list_names_each_profile_and_its_layers() {
     let output = sandbox.tack(&["profiles", "list"]);
     assert_eq!(
         stdout(&output),
-        "default  (built-in, project)\nreview  (project)\n"
+        "default  (built-in, project)\nplan  (built-in)\nreview  (project)\n"
     );
 
     // A profile that extends the default can be selected by name.

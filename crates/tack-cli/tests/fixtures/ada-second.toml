@@ -1,0 +1,7 @@
+# Replayed by a second run that resumes the first: its request must hold the
+# first run's conversation.
+[[script]]
+text = "Your name is Ada."
+expect_request_contains = [
+    "[user]\nMy name is Ada.\n[assistant]\nHello Ada.\n[user]\nWhat is my name?",
+]

@@ -16,7 +16,7 @@ use crate::output;
 use crate::permission::{Action, session_key};
 use crate::profile::OnError;
 use crate::schema;
-use crate::tool::ToolOutput;
+use crate::tool::{Effects, ToolOutput};
 
 /// One tool call requested by the model.
 #[derive(Debug, Clone, PartialEq)]
@@ -147,7 +147,18 @@ impl Agent {
             }
         }
 
-        // Step 5 (checkpoint before a file change) arrives in Phase 4.
+        // Step 5: take a checkpoint if the tool changes a file, so the change
+        // can be undone. A path that cannot be resolved is outside the
+        // workspace; the tool will refuse it, so there is nothing to save.
+        match tool.effects(&call.input) {
+            Effects::File(path) => {
+                if let Ok(resolved) = self.context.workspace.resolve(&path) {
+                    self.undo.save(&resolved);
+                }
+            }
+            Effects::Untracked => self.undo.note_untracked_command(),
+            Effects::None => {}
+        }
 
         // Step 6: execute. Tools that can run for long (the shell) enforce
         // their own timeout, because they must also kill what they started.
