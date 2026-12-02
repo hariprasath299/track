@@ -1,0 +1,25 @@
+name = "max_turns stops the run with the right outcome and exit code"
+prompt = "Keep echoing."
+
+[profile.loop]
+max_turns = 2
+
+# The model asks for a tool every time, so it never finishes on its own.
+# The third step must never be reached.
+[[script]]
+tool_calls = [{ name = "echo", input = { text = "one" } }]
+
+[[script]]
+tool_calls = [{ name = "echo", input = { text = "two" } }]
+
+[[script]]
+error = "the model was called a third time"
+
+[expect]
+outcome = "max_turns"
+exit_code = 2
+events = [
+    "tool_started", "tool_finished", "turn_finished",
+    "tool_started", "tool_finished", "turn_finished",
+    "run_finished",
+]

@@ -1,0 +1,11 @@
+name = "Plain text answer with no tools"
+prompt = "Say hello."
+
+[[script]]
+text = "Hello! How can I help?"
+expect_request_contains = ["[user]\nSay hello."]
+
+[expect]
+outcome = "finished"
+exit_code = 0
+events = ["text_delta", "turn_finished", "run_finished"]

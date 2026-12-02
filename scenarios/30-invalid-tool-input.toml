@@ -1,0 +1,27 @@
+name = "Tool input that fails schema validation becomes an error result and the run continues"
+prompt = "Echo the number five."
+
+# `text` must be a string.
+[[script]]
+tool_calls = [{ name = "echo", input = { text = 5 } }]
+
+[[script]]
+text = "I sent the wrong type. Trying again."
+tool_calls = [{ name = "echo", input = { text = "five" } }]
+expect_request_contains = [
+    "[tool_result error]\nInvalid input for `echo`: `text` must be of type string, but it is a number.",
+]
+
+[[script]]
+text = "Done."
+expect_request_contains = ["[tool_result]\nfive"]
+
+[expect]
+outcome = "finished"
+exit_code = 0
+events = [
+    "tool_started", "tool_finished", "turn_finished",
+    "text_delta", "tool_started", "tool_finished", "turn_finished",
+    "text_delta", "turn_finished",
+    "run_finished",
+]

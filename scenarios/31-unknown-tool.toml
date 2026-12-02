@@ -1,0 +1,20 @@
+name = "A request for an unknown tool becomes an error result and the run continues"
+prompt = "Teleport me."
+
+[[script]]
+tool_calls = [{ name = "teleport", input = { to = "the moon" } }]
+
+[[script]]
+text = "I cannot do that with the tools I have."
+expect_request_contains = [
+    "[tool_result error]\nThere is no tool named `teleport`. Available tools: echo.",
+]
+
+[expect]
+outcome = "finished"
+exit_code = 0
+events = [
+    "tool_started", "tool_finished", "turn_finished",
+    "text_delta", "turn_finished",
+    "run_finished",
+]

@@ -1,0 +1,13 @@
+name = "A fatal provider error ends the run cleanly with a clear message"
+prompt = "Say hello."
+
+# The reply starts, then the provider fails.
+[[script]]
+text = "Hel"
+error = "The provider rejected the request: invalid API key."
+
+[expect]
+outcome = "error"
+exit_code = 1
+error_contains = "invalid API key"
+events = ["text_delta", "run_finished"]
