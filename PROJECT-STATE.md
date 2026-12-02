@@ -1,9 +1,9 @@
 # tack: project state
 
-Last updated: 2026-12-03 by session 1 (Phase 7 built locally, waiting on CI)
+Last updated: 2026-12-03 by session 1 (Phase 7 gate passed, Phase 8 starting)
 
 ## Current phase
-Phase 7: real provider adapters against the mock server
+Phase 8: hardening and documentation
 
 ## Phase checklist
 - [x] Phase 0: scaffold and CI
@@ -13,28 +13,19 @@ Phase 7: real provider adapters against the mock server
 - [x] Phase 4: sessions, context, undo, plan mode, metrics
 - [x] Phase 5: web tools
 - [x] Phase 6: TUI
-- [ ] Phase 7: provider adapters against the mock server
+- [x] Phase 7: provider adapters against the mock server
 - [ ] Phase 8: hardening and documentation
 - [ ] Phase 9: live API check (optional, only when the owner asks)
 
 ## In progress
-Phase 7 is done locally on Windows. Its gate is waiting on CI. Next concrete
-step: push and check the CI run (poll the API no more than once a minute).
-When green, tick Phase 7 and start Phase 8: the README, `docs/PROFILES.md`,
-`docs/HOOKS.md`, `docs/ARCHITECTURE.md`, `docs/CODE-TOUR.md`, a review of
-every `unwrap` and user-visible error message, and the release build.
-
-Phase 7 items:
-- [x] Anthropic adapter and OpenAI-compatible adapter (`tack-providers`)
-- [x] Retry with backoff in the core, and scenario 32
-- [x] Key handling: read from the named environment variable, withheld from commands, redacted from results, session files, and errors
-- [x] The nine adapter cases of section 5.13 for both adapters (`crates/tack-testkit/tests/provider_adapters.rs`), plus four more
-- [x] The key test (`crates/tack-cli/tests/keys.rs`)
-- [ ] CI green on Windows and Linux for these commits
+Phase 8 has not been started. Next concrete step: write `docs/PROFILES.md`
+(every profile key, checked against `crates/tack-core/src/profile/mod.rs`),
+then `docs/HOOKS.md`, `docs/ARCHITECTURE.md`, `docs/CODE-TOUR.md`, and the
+final README. Then review every `unwrap`, every error message a user can
+see, and add a release build to CI.
 
 ## Scenario status
-Passing (Windows and Linux, CI): 1 to 31, 33 to 40
-Passing (Windows, local): 32
+Passing (Windows and Linux, CI): 1 to 40
 Failing: none
 Not yet written: none
 
@@ -65,27 +56,23 @@ Scenarios 11 and 34 each have a Unix file and a Windows file. One extra file,
 - The local Linux lint from Windows (`cargo clippy --target x86_64-unknown-linux-gnu`) stopped working in Phase 5, because the OpenSSL bindings cannot be built for Linux on Windows. The Unix code paths are now checked only by CI.
 
 ## Last gate result
-Phase 6, 2026-12-03. Passed: snapshot tests for the transcript, a tool card,
-a diff, the permission dialog, the task panel, a narrow terminal, and each
-slash command, plus the end-to-end session test. All scenarios still pass.
-
-Snapshots (`crates/tack-tui/tests/snapshots/`): transcript;
-tool-cards-collapsed and -expanded; diff; permission-dialog-command and
--diff; trust-dialog; task-panel and -hidden; narrow-terminal and -no-dialog;
-slash-help, -clear, -profile, -compact, -undo, -sessions, -config (`/quit`
-is asserted, not drawn); session-1 to session-4 (the end-to-end test).
+Phase 7, 2026-12-03. Passed:
+- every adapter case of section 5.13 for both adapters (`crates/tack-testkit/tests/provider_adapters.rs`, 13 tests);
+- scenario 32;
+- the key test (`crates/tack-cli/tests/keys.rs`).
 
 Local (Windows 11, Rust 1.100.1):
 - `cargo fmt --all --check`: clean
 - `cargo clippy --workspace --all-targets -- -D warnings`: clean
-- `cargo test --workspace`: 91 passed, 0 failed, 0 ignored
+- `cargo test --workspace`: 121 passed, 0 failed, 0 ignored
 
-CI, commit 8dd886b: https://github.com/hariprasath299/track/actions/runs/46932645041
+CI, commit 305352d: https://github.com/hariprasath299/track/actions/runs/46934082312
 - `test (windows-latest)`: success
 - `test (ubuntu-latest)`: success
 - `build-macos`: success
 
 Earlier gates:
+- Phase 6, 2026-12-03, commit 8dd886b: https://github.com/hariprasath299/track/actions/runs/46932645041 (all three jobs green)
 - Phase 5, 2026-12-03, commit 2a732e9: https://github.com/hariprasath299/track/actions/runs/46925672794 (all three jobs green)
 - Phase 4, 2026-12-03, commit 3b34a81: https://github.com/hariprasath299/track/actions/runs/46922545117 (all three jobs green)
 - Phase 3, 2026-12-03, commit ee22c8f: https://github.com/hariprasath299/track/actions/runs/46919507706 (all three jobs green)
