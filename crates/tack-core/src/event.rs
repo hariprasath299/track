@@ -11,6 +11,7 @@ use crate::hooks::{HookExit, HookPoint};
 use crate::metrics::RunMetrics;
 use crate::model::{StopReason, Usage};
 use crate::tool::BoxFuture;
+use crate::tools::todo::TodoItem;
 
 /// Something that happened during a run, for a front end to render or log.
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -79,6 +80,11 @@ pub enum AgentEvent {
         /// The warning.
         message: String,
     },
+    /// The task list was replaced (by the `todo` tool).
+    TodosChanged {
+        /// The new list.
+        todos: Vec<TodoItem>,
+    },
     /// One model call and the tools it asked for are done.
     TurnFinished {
         /// Number of this turn within the run, starting at 1.
@@ -87,6 +93,8 @@ pub enum AgentEvent {
         stop_reason: StopReason,
         /// Token counts, if the provider reported them.
         usage: Option<Usage>,
+        /// The estimated size of the context now, in tokens.
+        context_tokens: u64,
     },
     /// The run is over. Always the last event of a run.
     RunFinished {

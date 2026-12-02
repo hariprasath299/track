@@ -2,13 +2,15 @@
 //!
 //! This crate exists to turn a command line into calls on `tack-core`, so the
 //! core never has to know how it was started. Argument parsing is here;
-//! `tack run` is in [`headless`]; the commands that inspect and create
-//! profiles, and list sessions, are in [`config`].
+//! `tack` alone starts the full-screen interface ([`tui`]); `tack run` is in
+//! [`headless`]; the commands that inspect and create profiles, and list
+//! sessions, are in [`config`].
 
 #![forbid(unsafe_code)]
 
 mod config;
 mod headless;
+mod tui;
 
 use std::path::PathBuf;
 use std::process::ExitCode;
@@ -21,6 +23,43 @@ use clap::{Args, Parser, Subcommand, ValueEnum};
 struct Cli {
     #[command(subcommand)]
     command: Option<Command>,
+
+    /// Without a subcommand, tack starts its full-screen interface. These
+    /// options apply to that.
+    #[command(flatten)]
+    tui: TuiArgs,
+}
+
+/// Options of the full-screen interface (`tack` with no subcommand).
+#[derive(Args)]
+struct TuiArgs {
+    /// The profile to start with. Switch later with `/profile`.
+    #[arg(long, value_name = "NAME", default_value = "default")]
+    profile: String,
+
+    /// Continue an earlier session of this folder: the most recent one, or
+    /// the one named with `--resume=ID` (see `tack sessions list`).
+    #[arg(
+        long,
+        value_name = "ID",
+        num_args = 0..=1,
+        require_equals = true,
+        default_missing_value = ""
+    )]
+    resume: Option<String>,
+
+    /// Stop each run after this many turns (model calls). Overrides the profile.
+    #[arg(long, value_name = "N")]
+    max_turns: Option<u32>,
+
+    /// Load the hooks and custom tools this project's profile defines
+    /// without being asked.
+    #[arg(long)]
+    trust_project: bool,
+
+    /// Use the scripted provider, replaying model replies from this TOML file.
+    #[arg(long, value_name = "FILE")]
+    script: Option<PathBuf>,
 }
 
 #[derive(Subcommand)]
@@ -130,7 +169,8 @@ enum SessionsCommand {
 
 #[tokio::main]
 async fn main() -> ExitCode {
-    let result = match Cli::parse().command {
+    let cli = Cli::parse();
+    let result = match cli.command {
         Some(Command::Run(args)) => headless::run(args).await,
         Some(Command::Init) => config::init().map(|()| 0),
         Some(Command::Config(ConfigCommand::Show { profile, origin })) => {
@@ -141,10 +181,7 @@ async fn main() -> ExitCode {
         }
         Some(Command::Profiles(ProfilesCommand::List)) => config::list().map(|()| 0),
         Some(Command::Sessions(SessionsCommand::List)) => config::sessions().map(|()| 0),
-        None => {
-            println!("The full-screen interface is not built yet. Try `tack run --help`.");
-            Ok(0)
-        }
+        None => tui::run(cli.tui).await,
     };
     match result {
         Ok(code) => ExitCode::from(code),

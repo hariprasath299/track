@@ -1,0 +1,24 @@
+Type a message and press Enter. /help lists the commands.
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+┌ Message (Enter sends, /help lists commands) ─────────────────────────────────┐
+│                                                                              │
+└──────────────────────────────────────────────────────────────────────────────┘
+ profile default | scripted | context 0% | tokens 0 in, 0 out | project

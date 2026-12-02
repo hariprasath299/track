@@ -1,0 +1,20 @@
+You: Summarise the README for me,
+please.
+
+Tool read README.md [ok]
+
+┌ Permission needed ───────────────────┐
+│The agent wants to use the tool       │
+│`shell`:                              │
+│                                      │
+│$ git log --oneline -20               │
+│                                      │
+│[a] allow once   [s] allow for this   │
+│session   [d] deny                    │
+└──────────────────────────────────────┘
+
+
+┌ Working... Ctrl+C cancels ───────────┐
+│                                      │
+└──────────────────────────────────────┘
+ profile default | scripted | context 0%

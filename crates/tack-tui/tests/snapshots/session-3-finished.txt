@@ -1,0 +1,24 @@
+You: Create hello.txt
+
+I will create the file.
+
+Tool write hello.txt [ok]
+
+Created hello.txt.
+
+
+
+
+
+
+
+
+
+
+
+
+
+┌ Message (Enter sends, /help lists commands) ─────────────────────────────────┐
+│                                                                              │
+└──────────────────────────────────────────────────────────────────────────────┘
+ profile default | scripted | context 0% | tokens 1880 in, 46 out | project

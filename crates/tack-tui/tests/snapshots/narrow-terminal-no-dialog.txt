@@ -1,0 +1,20 @@
+You: Summarise the README for me,
+please.
+
+Tool read README.md [ok]
+
+It describes a terminal coding agent
+with a customisable harness.
+
+
+
+
+
+
+
+
+
+┌ Working... Ctrl+C cancels ───────────┐
+│                                      │
+└──────────────────────────────────────┘
+ profile default | scripted | context 0%

@@ -1,0 +1,24 @@
+You: Create hello.txt
+
+I will create the file.
+
+Tool write hello.txt [running]
+
+
+
+  ┌ Permission needed ───────────────────────────────────────────────────────┐
+  │The agent wants to use the tool `write`:                                  │
+  │                                                                          │
+  │hello.txt                                                                 │
+  │+ hello                                                                   │
+  │                                                                          │
+  │[a] allow once   [s] allow for this session   [d] deny                    │
+  └──────────────────────────────────────────────────────────────────────────┘
+
+
+
+
+┌ Working... Ctrl+C cancels ───────────────────────────────────────────────────┐
+│                                                                              │
+└──────────────────────────────────────────────────────────────────────────────┘
+ profile default | scripted | context 0% | tokens 0 in, 0 out | project

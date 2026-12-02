@@ -1,0 +1,24 @@
+You: What does this project do?
+
+It is a terminal coding agent. Its harness is customised through profiles and
+hooks, which are plain files a user can edit.
+
+You: And who wrote it?
+
+-- Error: The provider rejected the request.
+
+
+
+
+
+
+
+
+
+
+
+
+┌ Message (Enter sends, /help lists commands) ─────────────────────────────────┐
+│                                                                              │
+└──────────────────────────────────────────────────────────────────────────────┘
+ profile default | scripted | context 1% | tokens 812 in, 31 out | project

@@ -1,0 +1,24 @@
+Type a message and press Enter. /help lists the commands.
+
+
+
+
+
+
+  ┌ Trust this project? ─────────────────────────────────────────────────────┐
+  │This project's profile defines commands that would run on your machine:   │
+  │                                                                          │
+  │pre_tool hook (for tools matching `shell`): python                        │
+  │.tack/hooks/check_command.py                                              │
+  │custom tool `run_tests`: cargo test {filter}                              │
+  │                                                                          │
+  │[t] trust this project and load them   [n] not now                        │
+  └──────────────────────────────────────────────────────────────────────────┘
+
+
+
+
+┌ Message (Enter sends, /help lists commands) ─────────────────────────────────┐
+│                                                                              │
+└──────────────────────────────────────────────────────────────────────────────┘
+ profile default | scripted | context 0% | tokens 0 in, 0 out | project

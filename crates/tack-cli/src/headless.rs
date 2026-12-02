@@ -98,7 +98,7 @@ pub async fn run(args: RunArgs) -> anyhow::Result<u8> {
 }
 
 /// The provider a profile's `[model]` table asks for.
-fn provider(model: &ModelSection) -> anyhow::Result<Box<dyn Provider>> {
+pub fn provider(model: &ModelSection) -> anyhow::Result<Box<dyn Provider>> {
     match model.provider {
         ProviderKind::Scripted => {
             if model.script.is_empty() {
@@ -240,6 +240,10 @@ impl Frontend for HeadlessFrontend {
             AgentEvent::Warning { message } => {
                 self.end_line();
                 eprintln!("warning: {message}");
+            }
+            AgentEvent::TodosChanged { todos } => {
+                self.end_line();
+                eprintln!("[tasks] {}", tack_core::tools::todo::render(todos));
             }
             AgentEvent::TurnFinished { .. } => {
                 self.end_line();

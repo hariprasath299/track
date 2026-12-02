@@ -79,6 +79,17 @@ fn missing_script_is_a_clear_error() {
 }
 
 #[test]
+fn without_a_terminal_the_interface_says_what_to_use_instead() {
+    // The test harness captures the output, so there is no terminal.
+    let sandbox = project();
+    let output = sandbox.tack(&[]);
+    assert_eq!(output.status.code(), Some(1));
+    let message = stderr(&output);
+    assert!(message.contains("needs a terminal"), "{message}");
+    assert!(message.contains("tack run"), "{message}");
+}
+
+#[test]
 fn project_hooks_load_only_with_the_trust_flag() {
     let sandbox = project();
     // A project profile whose hook could never start. If it is loaded, the

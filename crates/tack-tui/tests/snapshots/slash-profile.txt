@@ -1,0 +1,24 @@
+You: /profile
+
+-- The active profile is `default`.
+     default  (built-in)
+     plan  (built-in)
+   Switch with /profile <name>.
+
+You: /profile plan
+
+-- Switched to the profile `plan`.
+
+
+
+
+
+
+
+
+
+
+┌ Message (Enter sends, /help lists commands) ─────────────────────────────────┐
+│                                                                              │
+└──────────────────────────────────────────────────────────────────────────────┘
+ profile plan | scripted | context 0% | tokens 0 in, 0 out | project

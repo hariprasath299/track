@@ -1,0 +1,30 @@
+You: /help
+
+-- Commands:
+     /help              show this list
+     /profile [name]    list the profiles, or switch to one
+     /compact           summarise older turns now to free up context
+     /undo              put back the files changed since your last message
+     /sessions          list this folder's saved sessions
+     /config            show the active profile
+     /clear             clear the screen (the conversation is kept)
+     /quit              leave tack
+   Keys:
+     Enter              send                 Alt+Enter   new line
+     Up / Down          earlier inputs       PgUp/PgDn   scroll
+     Ctrl+T             task list            Ctrl+O      tool output
+     Ctrl+C             cancel the current turn; press twice to quit
+
+You: /nonsense
+
+-- There is no command `/nonsense`. Type /help for the list.
+
+
+
+
+
+
+┌ Message (Enter sends, /help lists commands) ─────────────────────────────────┐
+│                                                                              │
+└──────────────────────────────────────────────────────────────────────────────┘
+ profile default | scripted | context 0% | tokens 0 in, 0 out | project

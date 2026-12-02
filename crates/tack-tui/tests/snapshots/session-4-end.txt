@@ -1,0 +1,36 @@
+You: Create hello.txt
+
+I will create the file.
+
+Tool write hello.txt [ok]
+    + hello
+    Created `hello.txt` (6 bytes).
+
+Created hello.txt.
+
+You: And second.txt
+
+Tool write second.txt [DENIED]
+    + two
+    Permission denied: this call to `write` needed the user's approval and did
+    not get it. Do not retry it. Find another way or tell the user.
+
+Understood, I will not write that one.
+
+You: /undo
+
+-- Removed hello.txt (it did not exist before)
+
+
+
+
+
+
+
+
+
+
+┌ Message (Enter sends, /help lists commands) ─────────────────────────────────┐
+│                                                                              │
+└──────────────────────────────────────────────────────────────────────────────┘
+ profile default | scripted | context 0% | tokens 1880 in, 46 out | project

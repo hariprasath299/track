@@ -1,0 +1,40 @@
+You: /config
+
+-- name = "default"
+   description = "General coding profile"
+
+   [model]
+   provider = "scripted"
+   model = ""
+   base_url = ""
+   api_key_env = ""
+   max_output_tokens = 8192
+   script = ""
+
+   [prompt]
+   system_file = ""
+   append = ""
+   load_agents_md = true
+
+   [loop]
+   max_turns = 7
+   max_tool_calls_per_turn = 16
+   max_finish_retries = 3
+
+   [context]
+   window_tokens = 200000
+   compact_at = 0.8
+   keep_recent_turns = 6
+   tool_output_max_bytes = 30000
+
+   [tools]
+   enabled = [
+       "read",
+       "write",
+       "edit",
+       "glob",
+       "grep",
+┌ Message (Enter sends, /help lists commands) ─────────────────────────────────┐
+│                                                                              │
+└──────────────────────────────────────────────────────────────────────────────┘
+ profile default | scripted | context 0% | tokens 0 in, 0 out | project

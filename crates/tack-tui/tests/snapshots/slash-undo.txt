@@ -1,0 +1,24 @@
+You: /undo
+
+-- There is nothing to undo.
+
+You: Make a file
+
+Tool write new.txt [ok]
+
+Tool shell echo hi [ok]
+
+Done.
+
+You: /undo
+
+-- Removed new.txt (it did not exist before)
+   Note: a shell command or custom tool also ran in that turn. Whatever it
+   changed was NOT undone.
+
+
+
+┌ Message (Enter sends, /help lists commands) ─────────────────────────────────┐
+│                                                                              │
+└──────────────────────────────────────────────────────────────────────────────┘
+ profile default | scripted | context 0% | tokens 0 in, 0 out | project

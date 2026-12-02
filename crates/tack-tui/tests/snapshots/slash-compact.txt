@@ -1,0 +1,24 @@
+You: /compact
+
+-- There is nothing old enough to summarise yet.
+
+You: First question
+
+First answer.
+
+You: Second question
+
+Second answer.
+
+You: /compact
+
+-- Summarised 3 older messages (context: about <n> tokens before, <n> after).
+
+
+
+
+
+┌ Message (Enter sends, /help lists commands) ─────────────────────────────────┐
+│                                                                              │
+└──────────────────────────────────────────────────────────────────────────────┘
+ profile default | scripted | context 0% | tokens 0 in, 0 out | project

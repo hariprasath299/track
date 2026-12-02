@@ -150,6 +150,23 @@ impl Agent {
         Ok(())
     }
 
+    /// Replaces the model provider. Used with [`set_profile`](Self::set_profile)
+    /// when the new profile names another provider or model.
+    pub fn set_provider(&mut self, provider: Box<dyn Provider>) {
+        self.provider = provider;
+    }
+
+    /// The identifier of this session.
+    pub fn session_id(&self) -> &str {
+        &self.session_id
+    }
+
+    /// The estimated size of the context now, in tokens, and the size at
+    /// which it will be compacted.
+    pub fn context_usage(&self) -> (u64, u64) {
+        (self.context_tokens(), self.compaction_threshold())
+    }
+
     /// Adds a tool beyond those the profile defines. For tests and for
     /// programs that embed the agent.
     pub fn register_tool(&mut self, tool: Box<dyn Tool>) {
@@ -372,6 +389,9 @@ impl Agent {
             if self.context.todos != self.recorded_todos {
                 self.recorded_todos.clone_from(&self.context.todos);
                 let todos = self.recorded_todos.clone();
+                frontend.on_event(&AgentEvent::TodosChanged {
+                    todos: todos.clone(),
+                });
                 self.record(&Entry::Todos { todos });
             }
 
@@ -379,6 +399,7 @@ impl Agent {
                 turn,
                 stop_reason: reply.stop_reason,
                 usage: reply.usage,
+                context_tokens: self.context_tokens(),
             });
             if !model_stopped {
                 continue;

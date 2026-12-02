@@ -1,0 +1,24 @@
+You: Look around.
+
+Tool read notes.txt [ok]
+
+Tool shell cargo test [FAILED]
+    test a ... FAILED
+    assertion failed
+    ... 2 more lines
+
+Tool write x.txt [DENIED]
+    Permission denied: this call to `write` needed the user's approval and did
+    not get it.
+
+Tool shell rm -rf build [BLOCKED BY HOOK]
+    A pre_tool hook blocked this call to `shell`: not allowed
+
+Tool grep TODO [running]
+
+
+
+┌ Working... Ctrl+C cancels ───────────────────────────────────────────────────┐
+│                                                                              │
+└──────────────────────────────────────────────────────────────────────────────┘
+ profile default | scripted | context 0% | tokens 0 in, 0 out | project
