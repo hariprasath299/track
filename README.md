@@ -6,13 +6,16 @@ model: the loop, the tools, the permission rules, the context management, and
 the prompts.
 
 **Status: under construction.** Everything except the full-screen
-interface, the web tools, and real model providers works, driven by a scripted
-fake model: the agent loop, the built-in tools, permission rules, layered
-profiles, hooks, custom tools, workspace trust, saved sessions, context
-compaction, undo checkpoints, and metrics. See `PROJECT-STATE.md` for
+interface and real model providers works, driven by a scripted fake model:
+the agent loop, the built-in tools including the web tools, permission rules,
+layered profiles, hooks, custom tools, workspace trust, saved sessions,
+context compaction, undo checkpoints, and metrics. See `PROJECT-STATE.md` for
 progress and `MASTER-PROMPT.md` for the full specification.
 
 ## Build and try
+
+On Linux, building needs OpenSSL's development files (`libssl-dev` and
+`pkg-config` on Debian and Ubuntu).
 
 ```
 cargo build --workspace
@@ -62,6 +65,24 @@ environment variable `TACK_DATA_DIR` can move.
 
 The built-in `plan` profile reads and searches but cannot change anything:
 `tack run --profile plan "<prompt>"`.
+
+## Web tools
+
+`web_fetch` fetches a page and gives the model its text. It refuses
+loopback, private, and link-local addresses (including names that resolve to
+them, and redirects that lead to them) unless the profile sets
+`web.allow_private_addresses = true`.
+
+`web_search` exists once the profile names a search provider:
+
+```toml
+[web.search]
+provider = "tavily"              # or "fake" for made-up results
+api_key_env = "TAVILY_API_KEY"   # the name of the variable, never the key
+```
+
+**The Tavily adapter is unverified against the live API.** It was written
+from Tavily's documentation and has only ever talked to a local mock server.
 
 ## Safety
 

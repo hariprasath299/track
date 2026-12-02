@@ -585,6 +585,87 @@ of the old runner; it now expects `"session_id":"2`, the start of a real id.
 **Reason:** scenarios 24 to 28 and 39 need them. Proving that compaction
 removed the old turns needs a way to say what a request must not contain.
 
+## 2026-12-03: how `web_fetch` refuses private addresses (Phase 5)
+
+**Decision:** the check is made on the address that is actually connected
+to, in three places. A URL holding an IP address is checked before the
+request. A host name is checked by a custom DNS resolver given to the HTTP
+client, which rejects the whole answer if any address in it is not public. A
+redirect is checked before it is followed, and at most five are followed.
+"Not public" means loopback, private, link-local, unspecified, broadcast,
+multicast, documentation ranges, `0.0.0.0/8`, `100.64.0.0/10`, IPv6 unique
+local, and IPv4 addresses written inside IPv6. Only `http` and `https` are
+fetched. `web.allow_private_addresses = true` turns the address checks off.
+The system proxy settings are not used.
+
+**Reason:** checking only the text of the URL is not enough: a public name
+can resolve to `127.0.0.1`, and a public page can redirect to a private
+address. A proxy would resolve names itself, out of reach of the check.
+
+## 2026-12-03: other `web_fetch` limits (Phase 5)
+
+**Decision:** 30 seconds per fetch including redirects; at most 2 MB of the
+body is read and the rest is dropped with a note; HTML is laid out as text
+100 columns wide by the `html2text` crate; other `text/*`, JSON, and XML
+bodies are returned as they are; anything else is refused by content type.
+The pipeline's output cap then applies as for any tool.
+
+**Reason:** section 5.5 asks for "size and time caps" without numbers.
+
+## 2026-12-03: TLS for the HTTP client (Phase 5)
+
+**Decision:** `reqwest` is built with `default-features = false` and the
+`native-tls` feature: the operating system's TLS (SChannel on Windows, Secure
+Transport on macOS, OpenSSL on Linux).
+
+**Reason:** the default, rustls with aws-lc, compiles a large C library and
+needs more build tools. The cost of this choice: building tack on Linux needs
+OpenSSL's development files (`libssl-dev` and `pkg-config` on Debian and
+Ubuntu). It also ended the local Linux lint from Windows, because the OpenSSL
+bindings cannot be built for Linux there. Linux is now checked only in CI.
+
+## 2026-12-03: the real search adapter is Tavily (Phase 5)
+
+**Decision:** the one real `web_search` adapter talks to Tavily's search
+API: `POST <base>/search` with `Authorization: Bearer <key>` and the JSON
+body `{"query": ..., "max_results": ...}`. It reads `results[].title`,
+`results[].url`, and `results[].content`, and for an error status
+`detail.error`. The key is read from the environment variable named by
+`web.search.api_key_env` when a search is made. `[web.search] base_url` was
+added to the profile schema so the adapter can be pointed at the mock server.
+**Unverified against the live API.**
+
+Documentation read on 2026-12-03:
+https://docs.tavily.com/documentation/api-reference/endpoint/search
+
+**Reason:** a documented JSON API with a small request and response. The
+owner's own tooling already uses Tavily. It is tested only against the mock
+server (`crates/tack-testkit/tests/web_search_adapter.rs`), including that an
+error message does not contain the key.
+
+## 2026-12-03: when the web tools exist (Phase 5)
+
+**Decision:** `tools.enabled` now defaults to all nine built-in tools. The
+reference profile in section 5.1 lists eight, without `web_search`.
+`web_search` is offered to the model only if it is listed *and*
+`web.search.provider` is not `none`, which is the default. Neither web tool
+is among the rules that allow without asking.
+
+**Reason:** "none (tool disabled)" in section 5.5 makes the provider the
+switch. Listing the tool by default means a user turns search on by naming a
+provider, and nothing else.
+
+## 2026-12-03: the mock HTTP server (Phase 5)
+
+**Decision:** `tack-testkit::mock_http` is a small hand-written HTTP/1.1
+server on tokio: canned routes matched by method and path, one request per
+connection, every request recorded. Scenarios declare pages with `[[http]]`
+and refer to the server as `{server}`.
+
+**Reason:** Phase 7 needs responses a ready-made mock crate cannot give
+easily, such as a stream cut off in the middle of an event. A hundred lines
+that tack controls will be extended then.
+
 ## Dependency log
 
 Versions checked on crates.io on the date given.
@@ -604,3 +685,5 @@ Versions checked on crates.io on the date given.
 | 2026-12-03 | `tempfile` | 3.27.0 | testkit, and tests of core and cli | Temporary workspaces. **Not in the stack**: never part of the `tack` binary |
 | 2026-12-03 | `sha2` | 0.11.3 | `tack-core` | Hash of a project's commands for workspace trust. **Not in the section 4 stack**: must be a cryptographic hash |
 | 2026-12-03 | `directories` | 6.0.0 | `tack-cli` | Finds the user config folder (suggested by section 5.1) |
+| 2026-12-03 | `reqwest` (feature `native-tls`, no defaults) | 0.13.5 | `tack-core` | HTTP for the web tools (in the section 4 stack) |
+| 2026-12-03 | `html2text` | 0.17.4 | `tack-core` | Turns fetched HTML into readable text. **Not in the stack**: parsing real-world HTML is subtle |

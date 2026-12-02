@@ -1,6 +1,6 @@
 # tack: project state
 
-Last updated: 2026-12-03 by session 1 (Phase 4 gate passed, Phase 5 starting)
+Last updated: 2026-12-03 by session 1 (Phase 5 built locally, waiting on CI)
 
 ## Current phase
 Phase 5: web tools
@@ -18,14 +18,22 @@ Phase 5: web tools
 - [ ] Phase 9: live API check (optional, only when the owner asks)
 
 ## In progress
-Phase 5 has not been started. Next concrete step: read the current docs of
-`reqwest`, add a mock HTTP server to `tack-testkit`, then build `web_fetch`
-(address checks first) and scenarios 35 and 36.
+Phase 5 is done locally on Windows. Its gate is waiting on CI. Next concrete
+step: push and check the CI run. This is the first build with an HTTP client,
+which on Linux needs OpenSSL's development files: if the Ubuntu job fails to
+find them, add a step installing `libssl-dev` and `pkg-config`. When green,
+tick Phase 5 and start Phase 6 (TUI state and update function first).
+
+Phase 5 items:
+- [x] `web_fetch` with address checks, redirects, limits, and HTML to text
+- [x] `web_search` with the providers `none`, `fake`, and `tavily`
+- [x] Mock HTTP server in `tack-testkit`, and the Tavily adapter tested against it
+- [ ] CI green on Windows and Linux for these commits
 
 ## Scenario status
-Passing (Windows and Linux, CI): 1 to 31, 33, 34, 38, 39, 40
+Passing (Windows, local): 1 to 31, 33 to 40
 Failing: none
-Not yet written: 32, 35, 36, 37
+Not yet written: 32
 
 Scenarios 11 and 34 each have a Unix file and a Windows file. One extra file,
 `x1-...`, is not one of the forty (see DECISIONS.md).
@@ -35,7 +43,9 @@ Scenarios 11 and 34 each have a Unix file and a Windows file. One extra file,
 - **Open question for the owner:** an untrusted project's profile can still loosen permissions (for example `default = "allow"`). Section 5.2 only covers hooks and custom tools. See "a gap in the trust model" in DECISIONS.md.
 - Nothing asks the user whether to trust a project yet, and nothing records the answer: that is the TUI's job (Phase 6). Until then only `--trust-project` loads a project's commands.
 - `tack run` has only the scripted provider (real providers arrive in Phase 7). A profile naming a real provider is accepted by `config validate` but `tack run` refuses it.
-- `[web]` settings are parsed but do nothing until Phase 5.
+- **Unverified against a live API:** the Tavily search adapter. It follows Tavily's documentation and is tested only against the mock server.
+- `web_fetch` has never fetched a real page from the internet in a test: its tests use the mock server on the loopback address, with `allow_private_addresses` on. The address checks themselves are tested with it off.
+- Building on Linux needs OpenSSL's development files (see "TLS for the HTTP client" in DECISIONS.md).
 - `/compact`, `/undo`, and `/profile` exist as functions of the agent (`compact`, `undo`, `set_profile`) and are tested there. The commands themselves arrive with the TUI (Phase 6), as does `tack --resume` without `run`.
 - Undo checkpoints and approvals "for this session" are kept in memory and are not restored when a session is resumed.
 - Nothing checks yet that API keys stay out of transcripts and logs. No key is read anywhere until Phase 7, which has that test in its gate.
@@ -47,7 +57,7 @@ Scenarios 11 and 34 each have a Unix file and a Windows file. One extra file,
 - The example hooks from `tack init` are Python scripts and are not run by any test. The starter profile is validated by a test.
 - macOS is only built in CI, never tested. The Unix code paths are tested on Linux.
 - CI status is read through the public GitHub REST API because the `gh` CLI is not installed locally.
-- Local Linux check: `cargo clippy --workspace --all-targets --target x86_64-unknown-linux-gnu -- -D warnings` (needs `rustup target add x86_64-unknown-linux-gnu`). It lints the Unix code paths without running them.
+- The local Linux lint from Windows (`cargo clippy --target x86_64-unknown-linux-gnu`) stopped working in Phase 5, because the OpenSSL bindings cannot be built for Linux on Windows. The Unix code paths are now checked only by CI.
 
 ## Last gate result
 Phase 4, 2026-12-03. Passed: scenarios 24 to 28 and 39 (and all earlier ones still pass).
