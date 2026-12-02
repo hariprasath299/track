@@ -12,6 +12,7 @@ use tack_core::cancel::CancelToken;
 use tack_core::event::{AgentEvent, Frontend, PermissionReply, PermissionRequest};
 use tack_core::model::Provider;
 use tack_core::profile::Profile;
+use tack_core::secrets::Secrets;
 use tack_core::tool::BoxFuture;
 use tokio::sync::{mpsc, oneshot};
 
@@ -39,6 +40,8 @@ pub enum Command {
         profile: Box<Profile>,
         /// The provider for its `[model]` table.
         provider: Box<dyn Provider>,
+        /// The API keys the new profile refers to.
+        secrets: Secrets,
     },
 }
 
@@ -96,11 +99,16 @@ pub fn spawn(
                 Command::Undo => {
                     let _ = events.send(WorkerEvent::Notice(undo(&mut agent)));
                 }
-                Command::SetProfile { profile, provider } => {
+                Command::SetProfile {
+                    profile,
+                    provider,
+                    secrets,
+                } => {
                     let name = profile.name.clone();
                     let notice = match agent.set_profile(*profile) {
                         Ok(()) => {
                             agent.set_provider(provider);
+                            agent.set_secrets(secrets);
                             format!("Switched to the profile `{name}`.")
                         }
                         Err(error) => format!("Could not switch to `{name}`: {error}."),

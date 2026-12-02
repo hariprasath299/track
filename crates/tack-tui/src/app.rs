@@ -15,6 +15,7 @@ use tack_core::event::{AgentEvent, PermissionReply};
 use tack_core::metrics;
 use tack_core::model::Provider;
 use tack_core::profile::{self, Flags, Profile, ProjectCommands, Sources, Trust, trust};
+use tack_core::secrets::Secrets;
 use tack_core::session::Store;
 use tokio::sync::{mpsc, oneshot};
 
@@ -24,9 +25,10 @@ use crate::update::{Effect, Msg, update};
 use crate::view;
 use crate::worker::{self, Command, WorkerEvent};
 
-/// Builds the provider a profile's `[model]` table asks for. The error is a
-/// message for the user.
-pub type ProviderFactory = Box<dyn Fn(&Profile) -> Result<Box<dyn Provider>, String> + Send>;
+/// Builds the provider a profile's `[model]` table asks for, and gathers
+/// the API keys that profile refers to. The error is a message for the user.
+pub type ProviderFactory =
+    Box<dyn Fn(&Profile) -> Result<(Box<dyn Provider>, Secrets), String> + Send>;
 
 /// Everything the interface needs to start.
 pub struct Setup {
@@ -191,8 +193,8 @@ impl App {
             Ok(loaded) => loaded,
             Err(error) => return self.notice(format!("{error}")),
         };
-        let provider = match (self.provider_for)(&loaded.profile) {
-            Ok(provider) => provider,
+        let (provider, secrets) = match (self.provider_for)(&loaded.profile) {
+            Ok(built) => built,
             Err(error) => return self.notice(format!("Cannot use the profile `{name}`: {error}")),
         };
         if let Some(commands) = &loaded.project_commands
@@ -208,6 +210,7 @@ impl App {
         self.send(Command::SetProfile {
             profile: Box::new(loaded.profile),
             provider,
+            secrets,
         });
     }
 

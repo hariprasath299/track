@@ -13,7 +13,9 @@ use ratatui::backend::TestBackend;
 use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use regex::Regex;
 use tack_core::agent::Agent;
+use tack_core::model::Provider;
 use tack_core::profile::{self, Flags, Sources, Trust};
+use tack_core::secrets::Secrets;
 use tack_core::session::Store;
 use tack_core::workspace::Workspace;
 use tack_providers::scripted::{ScriptedProvider, load_script};
@@ -157,7 +159,10 @@ impl Harness {
             metrics_log: data.join("metrics.jsonl"),
             untrusted,
             // A profile switch gets a model with nothing to say.
-            provider_for: Box::new(|_| Ok(Box::new(ScriptedProvider::new(Vec::new())))),
+            provider_for: Box::new(|_| {
+                let provider: Box<dyn Provider> = Box::new(ScriptedProvider::new(Vec::new()));
+                Ok((provider, Secrets::default()))
+            }),
         });
         let mut harness = Self {
             app,

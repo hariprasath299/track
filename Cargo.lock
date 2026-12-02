@@ -1777,6 +1777,7 @@ dependencies = [
  "serde_json",
  "tack-core",
  "tack-providers",
+ "tack-testkit",
  "tack-tui",
  "tempfile",
  "tokio",
@@ -1805,6 +1806,7 @@ dependencies = [
 name = "tack-providers"
 version = "0.1.0"
 dependencies = [
+ "reqwest",
  "serde",
  "serde_json",
  "tack-core",

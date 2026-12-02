@@ -13,6 +13,7 @@ publish = false
 [workspace.dependencies]
 tack-core = { path = "crates/tack-core" }
 tack-providers = { path = "crates/tack-providers" }
+tack-testkit = { path = "crates/tack-testkit" }
 tack-tui = { path = "crates/tack-tui" }
 anyhow = "1.0.105"
 clap = { version = "4.6.10", features = ["derive"] }

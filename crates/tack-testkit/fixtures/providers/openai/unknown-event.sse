@@ -1,0 +1,19 @@
+data: {"id":"chatcmpl-01","object":"chat.completion.chunk","created":1700000000,"model":"gpt-test","usage":null,"choices":[{"index":0,"delta":{"role":"assistant","content":""},"finish_reason":null}]}
+
+data: {"object":"some.future.object","detail":{"anything":[1,2,3]}}
+
+: keep-alive
+
+data: {"id":"chatcmpl-01","object":"chat.completion.chunk","created":1700000000,"model":"gpt-test","usage":null,"choices":[{"index":0,"delta":{"some_future_field":{"value":1}},"finish_reason":null}]}
+
+event: some_future_event
+data: {"note":"ignore me"}
+
+data: {"id":"chatcmpl-01","object":"chat.completion.chunk","created":1700000000,"model":"gpt-test","usage":null,"choices":[{"index":0,"delta":{"content":"Hello."},"finish_reason":null}]}
+
+data: {"id":"chatcmpl-01","object":"chat.completion.chunk","created":1700000000,"model":"gpt-test","usage":null,"choices":[{"index":0,"delta":{},"finish_reason":"stop"}]}
+
+data: {"id":"chatcmpl-01","object":"chat.completion.chunk","created":1700000000,"model":"gpt-test","usage":{"prompt_tokens":25,"completion_tokens":30,"total_tokens":55},"choices":[]}
+
+data: [DONE]
+

@@ -6,6 +6,10 @@
 //! route that matches the method and path, or with 404, and it records every
 //! request so the test can check what was sent.
 //!
+//! Several routes may share a method and path. They are then used in order,
+//! one per request, and the last one keeps answering once the others are
+//! used up. That is how a test scripts "fail the first time, then succeed".
+//!
 //! It is deliberately minimal: HTTP/1.1, one request per connection, bodies
 //! sized by `Content-Length`. That is all the clients under test need.
 
@@ -29,6 +33,10 @@ pub struct Route {
     pub headers: Vec<(String, String)>,
     /// The response body.
     pub body: Vec<u8>,
+    /// If set, only this many bytes of the body are sent before the
+    /// connection is closed, although the headers promise all of it. To the
+    /// client this is a connection lost part-way through the reply.
+    pub cut_off_after: Option<usize>,
 }
 
 impl Route {
@@ -40,12 +48,19 @@ impl Route {
             status: 200,
             headers: vec![("Content-Type".to_string(), content_type.to_string())],
             body: body.as_bytes().to_vec(),
+            cut_off_after: None,
         }
     }
 
     /// The same route answering with another status code.
     pub fn with_status(mut self, status: u16) -> Self {
         self.status = status;
+        self
+    }
+
+    /// The same route, closing the connection after `bytes` bytes of body.
+    pub fn cut_off_after(mut self, bytes: usize) -> Self {
+        self.cut_off_after = Some(bytes);
         self
     }
 
@@ -93,15 +108,17 @@ impl MockServer {
         let listener = TcpListener::bind(("127.0.0.1", 0)).await?;
         let address = listener.local_addr()?;
         let received = Arc::new(Mutex::new(Vec::new()));
+        let used = Arc::new(Mutex::new(vec![false; routes.len()]));
         let routes = Arc::new(routes);
         let log = Arc::clone(&received);
         let task = tokio::spawn(async move {
             while let Ok((stream, _)) = listener.accept().await {
                 let routes = Arc::clone(&routes);
+                let used = Arc::clone(&used);
                 let log = Arc::clone(&log);
                 tokio::spawn(async move {
                     // A client that hangs up early is not the server's problem.
-                    let _ = serve(stream, &routes, &log).await;
+                    let _ = serve(stream, &routes, &used, &log).await;
                 });
             }
         });
@@ -137,6 +154,7 @@ impl Drop for MockServer {
 async fn serve(
     mut stream: TcpStream,
     routes: &[Route],
+    used: &Mutex<Vec<bool>>,
     log: &Mutex<Vec<Received>>,
 ) -> std::io::Result<()> {
     // Read until the blank line that ends the headers.
@@ -179,9 +197,22 @@ async fn serve(
     }
 
     let path = target.split('?').next().unwrap_or_default();
-    let route = routes
-        .iter()
-        .find(|route| route.method == method && route.path == path);
+    // The first matching route not yet used, or else the last matching one.
+    let route = {
+        let mut used = used.lock().unwrap_or_else(PoisonError::into_inner);
+        let matching: Vec<usize> = (0..routes.len())
+            .filter(|&index| routes[index].method == method && routes[index].path == path)
+            .collect();
+        let chosen = matching
+            .iter()
+            .copied()
+            .find(|&index| !used[index])
+            .or(matching.last().copied());
+        if let Some(index) = chosen {
+            used[index] = true;
+        }
+        chosen.map(|index| &routes[index])
+    };
     log.lock()
         .unwrap_or_else(PoisonError::into_inner)
         .push(Received {
@@ -195,6 +226,9 @@ async fn serve(
         Some(route) => (route.status, &route.headers, &route.body),
         None => (404, &[], b"no such route"),
     };
+    let sent = route
+        .and_then(|route| route.cut_off_after)
+        .map_or(body.len(), |bytes| bytes.min(body.len()));
     let mut response = format!("HTTP/1.1 {status} Mock\r\n");
     for (name, value) in extra_headers {
         response.push_str(&format!("{name}: {value}\r\n"));
@@ -204,7 +238,7 @@ async fn serve(
         body.len()
     ));
     stream.write_all(response.as_bytes()).await?;
-    stream.write_all(body).await?;
+    stream.write_all(&body[..sent]).await?;
     stream.shutdown().await
 }
 

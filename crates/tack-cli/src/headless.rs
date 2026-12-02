@@ -21,10 +21,13 @@ use tack_core::event::{
 use tack_core::hooks::HookExit;
 use tack_core::metrics::{self, RunMetrics};
 use tack_core::model::Provider;
-use tack_core::profile::{Flags, ModelSection, ProviderKind, Trust};
+use tack_core::profile::{Flags, ModelSection, Profile, ProviderKind, Trust};
+use tack_core::secrets::Secrets;
 use tack_core::session::Store;
 use tack_core::tool::BoxFuture;
 use tack_core::workspace::Workspace;
+use tack_providers::anthropic::AnthropicProvider;
+use tack_providers::openai::OpenAiProvider;
 use tack_providers::scripted::{ScriptedProvider, load_script};
 
 use crate::config;
@@ -65,7 +68,9 @@ pub async fn run(args: RunArgs) -> anyhow::Result<u8> {
         }
     };
 
+    let secrets = secrets(&profile);
     let mut agent = Agent::new(provider, profile, workspace, transcript.id().to_string())?;
+    agent.set_secrets(secrets);
     agent.record_to(transcript);
     if let Some(restored) = restored {
         agent.restore(restored);
@@ -111,11 +116,45 @@ pub fn provider(model: &ModelSection) -> anyhow::Result<Box<dyn Provider>> {
                 .context("cannot start the scripted provider")?;
             Ok(Box::new(ScriptedProvider::new(steps)))
         }
-        ProviderKind::Anthropic | ProviderKind::OpenaiCompatible => bail!(
-            "real model providers are not built yet. Use the scripted provider: pass \
-             `--script <FILE>`"
+        ProviderKind::Anthropic => {
+            let provider = AnthropicProvider::new(&model.base_url, api_key(model)?)
+                .context("cannot set up the connection to Anthropic")?;
+            Ok(Box::new(provider))
+        }
+        ProviderKind::OpenaiCompatible => {
+            // A local server may need no key, and then names no variable.
+            let key = if model.api_key_env.is_empty() {
+                String::new()
+            } else {
+                api_key(model)?
+            };
+            let provider = OpenAiProvider::new(&model.base_url, key)
+                .context("cannot set up the connection to the model server")?;
+            Ok(Box::new(provider))
+        }
+    }
+}
+
+/// Reads the API key from the environment variable the profile names. The
+/// key is never written to a profile, only the variable's name.
+fn api_key(model: &ModelSection) -> anyhow::Result<String> {
+    let variable = &model.api_key_env;
+    match std::env::var(variable) {
+        Ok(key) if !key.trim().is_empty() => Ok(key.trim().to_string()),
+        _ => bail!(
+            "the environment variable `{variable}` is not set. The profile names it \
+             (`model.api_key_env`) as holding the API key"
         ),
     }
+}
+
+/// The keys a profile refers to, which must stay out of everything tack
+/// writes or shows.
+pub fn secrets(profile: &Profile) -> Secrets {
+    Secrets::from_environment([
+        profile.model.api_key_env.clone(),
+        profile.web.search.api_key_env.clone(),
+    ])
 }
 
 /// Prints a run in one of the three output modes.

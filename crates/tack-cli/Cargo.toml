@@ -22,4 +22,5 @@ tokio = { workspace = true, features = ["rt-multi-thread", "macros", "signal"] }
 toml.workspace = true
 
 [dev-dependencies]
+tack-testkit.workspace = true
 tempfile.workspace = true

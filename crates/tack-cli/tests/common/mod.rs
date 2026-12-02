@@ -32,7 +32,13 @@ impl Sandbox {
 
     /// Runs `tack` with `arguments` in the project folder.
     pub fn tack(&self, arguments: &[&str]) -> Output {
+        self.tack_with_env(arguments, &[])
+    }
+
+    /// Runs `tack` with `arguments` and extra environment variables.
+    pub fn tack_with_env(&self, arguments: &[&str], variables: &[(&str, &str)]) -> Output {
         Command::new(env!("CARGO_BIN_EXE_tack"))
+            .envs(variables.iter().copied())
             .current_dir(self.project.path())
             .env("TACK_CONFIG_DIR", self.config.path())
             .env("TACK_DATA_DIR", self.data.path())

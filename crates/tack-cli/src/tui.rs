@@ -13,7 +13,7 @@ use tack_core::session::Store;
 use tack_core::workspace::Workspace;
 use tack_tui::app::Setup;
 
-use crate::headless::provider;
+use crate::headless::{provider, secrets};
 use crate::{TuiArgs, config};
 
 /// Runs the interface until the user quits. Returns the process exit code.
@@ -58,12 +58,14 @@ pub async fn run(args: TuiArgs) -> anyhow::Result<u8> {
     };
 
     let model_provider = provider(&profile.model)?;
+    let keys = secrets(&profile);
     let mut agent = Agent::new(
         model_provider,
         profile.clone(),
         workspace,
         transcript.id().to_string(),
     )?;
+    agent.set_secrets(keys);
     agent.record_to(transcript);
     if let Some(restored) = restored {
         agent.restore(restored);
@@ -78,7 +80,8 @@ pub async fn run(args: TuiArgs) -> anyhow::Result<u8> {
         metrics_log: data_dir.join("metrics.jsonl"),
         untrusted,
         provider_for: Box::new(|profile| {
-            provider(&profile.model).map_err(|error| format!("{error:#}"))
+            let model_provider = provider(&profile.model).map_err(|error| format!("{error:#}"))?;
+            Ok((model_provider, secrets(profile)))
         }),
     };
     tack_tui::app::run(setup)

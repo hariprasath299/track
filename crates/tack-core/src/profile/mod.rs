@@ -390,10 +390,12 @@ impl Profile {
                         .into(),
                 );
             }
-            if self.model.api_key_env.is_empty() {
+            // A local server that speaks the OpenAI protocol may need no key.
+            if self.model.api_key_env.is_empty() && self.model.provider == ProviderKind::Anthropic {
                 return fail(
-                    "`model.api_key_env` is required for a real provider. Add `api_key_env = \
-                     \"<NAME OF THE ENVIRONMENT VARIABLE HOLDING YOUR KEY>\"` under `[model]`."
+                    "`model.api_key_env` is required for the `anthropic` provider. Add \
+                     `api_key_env = \"<NAME OF THE ENVIRONMENT VARIABLE HOLDING YOUR KEY>\"` \
+                     under `[model]`."
                         .into(),
                 );
             }
