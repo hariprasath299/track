@@ -9,5 +9,5 @@ error = "The provider rejected the request: invalid API key."
 [expect]
 outcome = "error"
 exit_code = 1
-error_contains = "invalid API key"
+error_contains = ["invalid API key"]
 events = ["text_delta", "run_finished"]

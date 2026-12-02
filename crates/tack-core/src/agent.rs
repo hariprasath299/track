@@ -8,18 +8,20 @@
 //! A *turn* is one model call plus the tools that reply asked for.
 
 use std::collections::HashSet;
+use std::path::PathBuf;
 
 use serde_json::{Value, json};
+use thiserror::Error;
 
 use crate::cancel::CancelToken;
 use crate::environment::environment_block;
-use crate::event::{AgentEvent, Frontend, Outcome};
+use crate::event::{AgentEvent, Frontend, Outcome, ToolStatus};
+use crate::hooks::{self, HookExit, HookInput, HookPoint};
 use crate::message::{ContentBlock, Message, Role};
 use crate::model::{ModelEvent, ModelRequest, ModelSettings, Provider, StopReason, Usage};
-use crate::permission::Permissions;
 use crate::pipeline::ToolCall;
-use crate::tool::{ToolContext, ToolRegistry};
-use crate::tools::shell::ShellSettings;
+use crate::profile::Profile;
+use crate::tool::{Tool, ToolContext, ToolOutput, ToolRegistry};
 use crate::workspace::Workspace;
 
 /// The system prompt used when a profile does not supply one.
@@ -27,41 +29,37 @@ pub const DEFAULT_SYSTEM_PROMPT: &str = "You are tack, a coding agent working in
 terminal. Use the tools you are given to inspect and change the project, and keep going until \
 the task is done. When a tool returns an error, read it and try a corrected call.";
 
-/// Settings for an agent.
-#[derive(Debug, Clone, PartialEq)]
-pub struct AgentConfig {
-    /// The system prompt.
-    pub system_prompt: String,
-    /// The most turns one run may take.
-    pub max_turns: u32,
-    /// Which model to call, and its limits.
-    pub model: ModelSettings,
-    /// Which tool calls may run, need approval, or are refused.
-    pub permissions: Permissions,
-    /// Settings of the shell tool.
-    pub shell: ShellSettings,
-    /// The size limit for one tool's output, in bytes.
-    pub tool_output_max_bytes: usize,
-}
-
-impl Default for AgentConfig {
-    fn default() -> Self {
-        Self {
-            system_prompt: DEFAULT_SYSTEM_PROMPT.to_string(),
-            max_turns: 50,
-            model: ModelSettings::default(),
-            permissions: Permissions::default(),
-            shell: ShellSettings::default(),
-            tool_output_max_bytes: 30_000,
-        }
-    }
+/// Why an agent could not be set up.
+#[derive(Debug, Error)]
+pub enum AgentError {
+    /// A file that goes into the system prompt could not be read.
+    #[error("cannot read {what} {}: {source}", path.display())]
+    PromptFile {
+        /// Which file: the system prompt file, or `AGENTS.md`.
+        what: &'static str,
+        /// The file.
+        path: PathBuf,
+        /// The underlying error.
+        source: std::io::Error,
+    },
 }
 
 /// A conversation with a model, and the means to continue it.
 pub struct Agent {
     provider: Box<dyn Provider>,
     pub(crate) tools: ToolRegistry,
-    pub(crate) config: AgentConfig,
+    /// The harness settings.
+    pub(crate) profile: Profile,
+    /// Identifier of this session, passed to hooks.
+    session_id: String,
+    /// The profile's system prompt: its file or the built-in one, plus `append`.
+    system_prompt: String,
+    /// The content of `AGENTS.md`, if the profile loads it and it exists.
+    project_instructions: Option<String>,
+    /// What `session_start` hooks printed.
+    session_context: Vec<String>,
+    /// False until the `session_start` hooks have run.
+    session_started: bool,
     messages: Vec<Message>,
     /// What tools share: the workspace and their session state.
     pub(crate) context: ToolContext,
@@ -70,27 +68,84 @@ pub struct Agent {
     pub(crate) session_grants: HashSet<String>,
 }
 
+/// What the `on_finish` hooks decided.
+enum FinishDecision {
+    Finish,
+    /// Carry on, after telling the model this.
+    SendBack(String),
+    Cancelled,
+}
+
 impl Agent {
-    /// An agent with an empty conversation, working in `workspace`.
+    /// An agent with an empty conversation, set up as `profile` says and
+    /// working in `workspace`.
     pub fn new(
         provider: Box<dyn Provider>,
-        tools: ToolRegistry,
-        config: AgentConfig,
+        profile: Profile,
         workspace: Workspace,
-    ) -> Self {
+        session_id: String,
+    ) -> Result<Self, AgentError> {
+        let mut system_prompt = if profile.prompt.system_file.is_empty() {
+            DEFAULT_SYSTEM_PROMPT.to_string()
+        } else {
+            let path = workspace.root().join(&profile.prompt.system_file);
+            std::fs::read_to_string(&path).map_err(|source| AgentError::PromptFile {
+                what: "the system prompt file",
+                path,
+                source,
+            })?
+        };
+        if !profile.prompt.append.is_empty() {
+            system_prompt.push_str("\n\n");
+            system_prompt.push_str(&profile.prompt.append);
+        }
+
+        let agents_md = workspace.root().join("AGENTS.md");
+        let project_instructions = if profile.prompt.load_agents_md {
+            match std::fs::read_to_string(&agents_md) {
+                Ok(text) => Some(text),
+                Err(error) if error.kind() == std::io::ErrorKind::NotFound => None,
+                Err(source) => {
+                    return Err(AgentError::PromptFile {
+                        what: "the project instructions",
+                        path: agents_md,
+                        source,
+                    });
+                }
+            }
+        } else {
+            None
+        };
+
         let context = ToolContext::new(
             workspace,
-            config.shell.clone(),
-            config.tool_output_max_bytes,
+            profile.tools.shell.clone(),
+            profile.context.tool_output_max_bytes,
         );
-        Self {
+        Ok(Self {
             provider,
-            tools,
-            config,
+            tools: crate::tools::from_profile(&profile.tools),
+            profile,
+            session_id,
+            system_prompt,
+            project_instructions,
+            session_context: Vec::new(),
+            session_started: false,
             messages: Vec::new(),
             context,
             session_grants: HashSet::new(),
-        }
+        })
+    }
+
+    /// Adds a tool beyond those the profile defines. For tests and for
+    /// programs that embed the agent.
+    pub fn register_tool(&mut self, tool: Box<dyn Tool>) {
+        self.tools.register(tool);
+    }
+
+    /// The profile the agent was set up with.
+    pub fn profile(&self) -> &Profile {
+        &self.profile
     }
 
     /// What tools share: the workspace, the task list, and the files seen.
@@ -103,6 +158,19 @@ impl Agent {
         &self.messages
     }
 
+    /// The input every hook gets, before the fields of a tool hook are set.
+    pub(crate) fn hook_input(&self, event: HookPoint) -> HookInput<'_> {
+        HookInput {
+            event,
+            session_id: &self.session_id,
+            workspace: self.context.workspace.root(),
+            profile: &self.profile.name,
+            tool_name: None,
+            tool_input: None,
+            tool_result: None,
+        }
+    }
+
     /// Adds `input` to the conversation as a user message and runs the loop.
     ///
     /// Every step is reported to `frontend`, ending with
@@ -113,6 +181,10 @@ impl Agent {
         frontend: &mut dyn Frontend,
         cancel: &CancelToken,
     ) -> Outcome {
+        if !self.session_started {
+            self.session_started = true;
+            self.run_session_start_hooks(frontend, cancel).await;
+        }
         self.messages.push(Message::user_text(input));
         let outcome = self.run_turns(frontend, cancel).await;
         frontend.on_event(&AgentEvent::RunFinished {
@@ -121,13 +193,30 @@ impl Agent {
         outcome
     }
 
+    /// Runs the `session_start` hooks. What a hook prints on exit 0 becomes
+    /// part of the system prompt. Any other exit is reported and ignored.
+    async fn run_session_start_hooks(&mut self, frontend: &mut dyn Frontend, cancel: &CancelToken) {
+        for hook in &self.profile.hooks.session_start {
+            let input = self.hook_input(HookPoint::SessionStart);
+            let Some(run) = hooks::run(hook, &input, cancel).await else {
+                return;
+            };
+            frontend.on_event(&run.event(HookPoint::SessionStart, hook));
+            if run.exit == HookExit::Passed && !run.stdout.trim().is_empty() {
+                self.session_context.push(run.stdout.trim().to_string());
+            }
+        }
+    }
+
     async fn run_turns(&mut self, frontend: &mut dyn Frontend, cancel: &CancelToken) -> Outcome {
+        let limits = self.profile.loop_settings.clone();
         let mut turn = 0;
+        let mut finish_retries = 0;
         loop {
             if cancel.is_cancelled() {
                 return Outcome::Cancelled;
             }
-            if turn == self.config.max_turns {
+            if turn == limits.max_turns {
                 return Outcome::MaxTurns;
             }
             turn += 1;
@@ -144,16 +233,26 @@ impl Agent {
                 });
             }
 
-            // Every tool request gets a result, even after a cancellation, so
-            // the conversation never holds a request without its result.
+            // Every tool request gets a result, even after a cancellation or
+            // past the per-turn limit, so the conversation never holds a
+            // request without its result.
             let mut results = Vec::new();
-            for call in &calls {
+            for (index, call) in calls.iter().enumerate() {
                 frontend.on_event(&AgentEvent::ToolStarted {
                     id: call.id.clone(),
                     name: call.name.clone(),
                     input: call.input.clone(),
                 });
-                let (status, output) = self.handle_tool_call(call, frontend, cancel).await;
+                let (status, output) = if index < limits.max_tool_calls_per_turn as usize {
+                    self.handle_tool_call(call, frontend, cancel).await
+                } else {
+                    let message = format!(
+                        "This call was not run: one reply may ask for at most {} tool calls. \
+                         Ask for it again in your next reply.",
+                        limits.max_tool_calls_per_turn
+                    );
+                    (ToolStatus::Invalid, ToolOutput::error(message))
+                };
                 frontend.on_event(&AgentEvent::ToolFinished {
                     id: call.id.clone(),
                     name: call.name.clone(),
@@ -167,8 +266,8 @@ impl Agent {
                     is_error: output.is_error,
                 });
             }
-            let finished = results.is_empty();
-            if !finished {
+            let model_stopped = results.is_empty();
+            if !model_stopped {
                 self.messages.push(Message {
                     role: Role::User,
                     content: results,
@@ -180,10 +279,75 @@ impl Agent {
                 stop_reason: reply.stop_reason,
                 usage: reply.usage,
             });
-            if finished {
-                return Outcome::Finished;
+            if !model_stopped {
+                continue;
+            }
+
+            // The model stopped without asking for tools. `on_finish` hooks
+            // may send it back to work, up to a limit.
+            match self.run_finish_hooks(frontend, cancel).await {
+                FinishDecision::Finish => return Outcome::Finished,
+                FinishDecision::Cancelled => return Outcome::Cancelled,
+                FinishDecision::SendBack(_) if finish_retries == limits.max_finish_retries => {
+                    frontend.on_event(&AgentEvent::Warning {
+                        message: format!(
+                            "An on_finish hook still objects after sending the agent back {} \
+                             times (max_finish_retries). Finishing anyway.",
+                            limits.max_finish_retries
+                        ),
+                    });
+                    return Outcome::Finished;
+                }
+                FinishDecision::SendBack(message) => {
+                    finish_retries += 1;
+                    self.messages.push(Message::user_text(message));
+                }
             }
         }
+    }
+
+    /// Runs the `on_finish` hooks in order. The first one that exits with
+    /// code 2 sends the agent back; a hook that fails is reported and
+    /// otherwise ignored.
+    async fn run_finish_hooks(
+        &self,
+        frontend: &mut dyn Frontend,
+        cancel: &CancelToken,
+    ) -> FinishDecision {
+        for hook in &self.profile.hooks.on_finish {
+            let input = self.hook_input(HookPoint::OnFinish);
+            let Some(run) = hooks::run(hook, &input, cancel).await else {
+                return FinishDecision::Cancelled;
+            };
+            frontend.on_event(&run.event(HookPoint::OnFinish, hook));
+            if run.exit == HookExit::Refused {
+                return FinishDecision::SendBack(format!(
+                    "An on_finish hook says the work is not finished:\n{}",
+                    run.stderr.trim()
+                ));
+            }
+        }
+        FinishDecision::Finish
+    }
+
+    /// The whole system prompt: the profile's prompt, the environment block,
+    /// the project's instructions, and what `session_start` hooks printed.
+    fn system_prompt(&self) -> String {
+        let mut prompt = self.system_prompt.clone();
+        prompt.push_str("\n\n");
+        prompt.push_str(&environment_block(
+            &self.context.workspace,
+            self.context.shell_program,
+        ));
+        if let Some(instructions) = &self.project_instructions {
+            prompt.push_str("\n\n# Project instructions (from AGENTS.md)\n");
+            prompt.push_str(instructions.trim());
+        }
+        for context in &self.session_context {
+            prompt.push_str("\n\n# Session context (from a session_start hook)\n");
+            prompt.push_str(context);
+        }
+        prompt
     }
 
     /// Makes one model call and collects the reply, forwarding text to the
@@ -193,12 +357,14 @@ impl Agent {
         frontend: &mut dyn Frontend,
         cancel: &CancelToken,
     ) -> Result<Reply, Outcome> {
-        let environment = environment_block(&self.context.workspace, self.context.shell_program);
         let mut stream = self.provider.stream(ModelRequest {
-            system: format!("{}\n\n{environment}", self.config.system_prompt),
+            system: self.system_prompt(),
             messages: self.messages.clone(),
             tools: self.tools.definitions(),
-            settings: self.config.model.clone(),
+            settings: ModelSettings {
+                model: self.profile.model.model.clone(),
+                max_output_tokens: self.profile.model.max_output_tokens,
+            },
         });
 
         let mut blocks: Vec<PartialBlock> = Vec::new();
@@ -327,6 +493,7 @@ mod tests {
     use super::*;
     use crate::event::{PermissionReply, PermissionRequest};
     use crate::model::ModelStream;
+    use crate::profile::Profile;
     use crate::tool::BoxFuture;
 
     /// Replays fixed replies. When they run out, the next call never answers.
@@ -375,16 +542,12 @@ mod tests {
         }
     }
 
-    /// An agent with no tools, in a temporary workspace.
+    /// An agent with the default profile, in a temporary workspace.
     fn agent(replies: Vec<Vec<ModelEvent>>) -> (Agent, tempfile::TempDir) {
         let dir = tempfile::tempdir().unwrap();
         let workspace = Workspace::new(dir.path()).unwrap();
-        let agent = Agent::new(
-            Canned::new(replies),
-            ToolRegistry::new(),
-            AgentConfig::default(),
-            workspace,
-        );
+        let provider = Canned::new(replies);
+        let agent = Agent::new(provider, Profile::default(), workspace, "test".into()).unwrap();
         (agent, dir)
     }
 
@@ -456,6 +619,43 @@ mod tests {
             }
             other => panic!("expected one tool result, got {other:?}"),
         }
+    }
+
+    #[tokio::test]
+    async fn tool_calls_past_the_per_turn_limit_are_not_run() {
+        let call = |id: &str| {
+            vec![
+                ModelEvent::ToolUseStart {
+                    id: id.to_string(),
+                    name: "no_such_tool".to_string(),
+                },
+                ModelEvent::ToolUseEnd { id: id.to_string() },
+            ]
+        };
+        let mut first_reply = [call("a"), call("b"), call("c")].concat();
+        first_reply.push(ModelEvent::Stop(StopReason::ToolUse));
+        let (mut agent, _dir) = agent(vec![
+            first_reply,
+            vec![ModelEvent::Stop(StopReason::EndTurn)],
+        ]);
+        agent.profile.loop_settings.max_tool_calls_per_turn = 2;
+
+        let mut frontend = Recorder::default();
+        agent.run("go", &mut frontend, &CancelToken::new()).await;
+
+        // All three requests have a result, and only the third was cut off.
+        let results: Vec<&str> = agent.messages()[2]
+            .content
+            .iter()
+            .map(|block| match block {
+                ContentBlock::ToolResult { content, .. } => content.as_str(),
+                other => panic!("expected a tool result, got {other:?}"),
+            })
+            .collect();
+        assert_eq!(results.len(), 3);
+        assert!(results[0].starts_with("There is no tool named"));
+        assert!(results[1].starts_with("There is no tool named"));
+        assert!(results[2].starts_with("This call was not run: one reply may ask for at most 2"));
     }
 
     #[test]

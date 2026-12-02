@@ -6,7 +6,7 @@
 
 use std::time::Duration;
 
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use tokio::process::Command;
 
@@ -15,7 +15,7 @@ use crate::process;
 use crate::tool::{BoxFuture, Tool, ToolContext, ToolOutput};
 
 /// The `shell` setting of a profile.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum ShellChoice {
     /// On Windows `pwsh` if installed, otherwise `powershell`. Elsewhere
@@ -61,7 +61,7 @@ fn on_path(program: &str) -> bool {
 }
 
 /// The `[tools.shell]` table of a profile.
-#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct ShellSettings {
     /// Which shell runs the commands.
@@ -138,12 +138,31 @@ async fn shell(input: Value, context: &mut ToolContext) -> Result<String, String
     let program = context.shell_program;
     let mut process = shell_command(program, &command);
     process.current_dir(context.workspace.root());
-    // Leave room for the "bytes omitted" marker and the status line added
-    // below, so the pipeline's own size cap does not cut the output again.
-    let output_budget = context.max_output_bytes.saturating_sub(STATUS_ROOM);
-    let finished = process::run(process, Duration::from_secs(seconds), output_budget)
+    run_and_report(process, seconds, context.max_output_bytes)
         .await
-        .map_err(|error| format!("Cannot start the shell `{program}`: {error}."))?;
+        .map_err(|error| format!("Cannot start the shell `{program}`: {error}."))?
+}
+
+/// Runs a command and describes what it did, for the model: the combined
+/// output, then the exit code. `Err` in the inner result means the command
+/// failed or timed out. The outer error means it could not be started.
+///
+/// Shared with custom tools, which report the same way.
+pub(crate) async fn run_and_report(
+    command: Command,
+    timeout_secs: u64,
+    max_output_bytes: usize,
+) -> std::io::Result<Result<String, String>> {
+    let options = process::Options {
+        timeout: Duration::from_secs(timeout_secs),
+        // Leave room for the "bytes omitted" marker and the status line
+        // added below, so the pipeline's own size cap does not cut the
+        // output again.
+        max_output_bytes: max_output_bytes.saturating_sub(STATUS_ROOM),
+        stdin: None,
+        split_stderr: false,
+    };
+    let finished = process::run(command, options).await?;
 
     // PowerShell ends lines with `\r\n`. The model reads `\n` everywhere.
     let mut text = finished.output.replace("\r\n", "\n");
@@ -151,16 +170,16 @@ async fn shell(input: Value, context: &mut ToolContext) -> Result<String, String
         text.push('\n');
     }
     if finished.timed_out {
-        return Err(format!(
-            "{text}The command timed out after {seconds} seconds and was killed, along with \
-             every process it started."
-        ));
+        return Ok(Err(format!(
+            "{text}The command timed out after {timeout_secs} seconds and was killed, along \
+             with every process it started."
+        )));
     }
-    match finished.exit_code {
+    Ok(match finished.exit_code {
         Some(0) => Ok(format!("{text}Exit code: 0")),
         Some(code) => Err(format!("{text}Exit code: {code}")),
         None => Err(format!("{text}The command was killed by a signal.")),
-    }
+    })
 }
 
 /// The command that makes `program` run the command line `script`.

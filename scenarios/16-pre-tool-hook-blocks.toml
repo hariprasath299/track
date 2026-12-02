@@ -1,0 +1,44 @@
+name = "`pre_tool` blocks a tool with a reason"
+prompt = "Create today.txt and read notes.txt."
+
+[flags]
+trust_project = true
+
+[profile.permissions]
+default = "allow"
+
+# Exit code 2 blocks the tool. What the hook writes to standard error is the
+# reason the model is given. The hook only matches `write`.
+[[profile.hooks.pre_tool]]
+match = "write"
+command = ["{helper}", "exit", "2", "", "writing is not allowed today"]
+
+[[files]]
+path = "notes.txt"
+content = "hello\n"
+
+[[script]]
+tool_calls = [
+    { name = "write", input = { path = "today.txt", content = "x" } },
+    { name = "read", input = { path = "notes.txt" } },
+]
+
+[[script]]
+text = "I could read but not write."
+expect_request_contains = [
+    "[tool_result error]\nA pre_tool hook blocked this call to `write`: writing is not allowed today",
+    "[tool_result]\n     1\thello\n",
+]
+
+[expect]
+outcome = "finished"
+exit_code = 0
+project_trusted = true
+events = [
+    "tool_started", "hook_ran", "tool_finished",
+    "tool_started", "tool_finished",
+    "turn_finished",
+    "text_delta", "turn_finished",
+    "run_finished",
+]
+absent = ["today.txt"]

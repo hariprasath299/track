@@ -1,0 +1,37 @@
+name = "`on_finish` retry cap is enforced"
+prompt = "Fix the tests."
+
+[flags]
+trust_project = true
+
+[profile.loop]
+max_finish_retries = 2
+
+# This hook is never satisfied.
+[[profile.hooks.on_finish]]
+command = ["{helper}", "exit", "2", "", "the tests still fail"]
+
+# The first finish plus two retries make three model calls. A fourth must
+# never happen.
+[[script]]
+text = "Done."
+
+[[script]]
+text = "Done again."
+
+[[script]]
+text = "Really done."
+
+[[script]]
+error = "the model was called a fourth time"
+
+[expect]
+outcome = "finished"
+exit_code = 0
+events = [
+    "text_delta", "turn_finished", "hook_ran",
+    "text_delta", "turn_finished", "hook_ran",
+    "text_delta", "turn_finished", "hook_ran",
+    "warning",
+    "run_finished",
+]

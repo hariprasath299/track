@@ -1,0 +1,49 @@
+name = "A `pre_tool` hook that crashes or times out blocks by default"
+prompt = "Write, read, and list."
+
+[flags]
+trust_project = true
+
+[profile.permissions]
+default = "allow"
+
+# Crashes: any exit code other than 0 and 2.
+[[profile.hooks.pre_tool]]
+match = "write"
+command = ["{helper}", "exit", "1"]
+
+# Times out.
+[[profile.hooks.pre_tool]]
+match = "read"
+command = ["{helper}", "sleep", "30"]
+timeout_secs = 1
+
+# Crashes too, but the profile says to carry on.
+[[profile.hooks.pre_tool]]
+match = "glob"
+command = ["{helper}", "exit", "1"]
+on_error = "continue"
+
+[[files]]
+path = "notes.txt"
+content = "hello\n"
+
+[[script]]
+tool_calls = [
+    { name = "write", input = { path = "new.txt", content = "x" } },
+    { name = "read", input = { path = "notes.txt" } },
+    { name = "glob", input = { pattern = "*.txt" } },
+]
+
+[[script]]
+text = "Two of the three were blocked."
+expect_request_contains = [
+    "[tool_result error]\nThis call to `write` was blocked because a pre_tool hook that checks it failed (the hook exited with code 1).",
+    "[tool_result error]\nThis call to `read` was blocked because a pre_tool hook that checks it failed (the hook timed out after 1 seconds).",
+    "[tool_result]\nnotes.txt\n",
+]
+
+[expect]
+outcome = "finished"
+exit_code = 0
+absent = ["new.txt"]

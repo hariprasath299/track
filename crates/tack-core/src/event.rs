@@ -7,6 +7,7 @@
 use serde::Serialize;
 use serde_json::Value;
 
+use crate::hooks::{HookExit, HookPoint};
 use crate::model::{StopReason, Usage};
 use crate::tool::BoxFuture;
 
@@ -51,6 +52,23 @@ pub enum AgentEvent {
         /// True when the content describes a failure.
         is_error: bool,
     },
+    /// A hook ran. An `exit` other than `passed` is worth showing the user.
+    HookRan {
+        /// Which of the four hook points.
+        point: HookPoint,
+        /// The hook's command line.
+        command: String,
+        /// How the hook answered.
+        exit: HookExit,
+        /// For `refused`, what the hook wrote to standard error. For
+        /// `failed`, what went wrong. Otherwise empty.
+        message: String,
+    },
+    /// Something the user should know that is not an error.
+    Warning {
+        /// The warning.
+        message: String,
+    },
     /// One model call and the tools it asked for are done.
     TurnFinished {
         /// Number of this turn within the run, starting at 1.
@@ -78,6 +96,8 @@ pub enum ToolStatus {
     Invalid,
     /// A permission rule or the user refused the call.
     Denied,
+    /// A `pre_tool` hook blocked the call.
+    Blocked,
     /// The user cancelled before the tool finished.
     Cancelled,
 }

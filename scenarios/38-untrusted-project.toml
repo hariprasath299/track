@@ -1,0 +1,63 @@
+name = "Hooks and custom tools from an untrusted project do not run"
+prompt = "Read notes.txt and plant a file."
+
+# No `trust_project` flag, and nothing in the trust store: this is a project
+# someone has just cloned. Each command below would create a file if it ran.
+[profile.permissions]
+default = "allow"
+
+[[profile.hooks.session_start]]
+command = ["{helper}", "touch", "session-start-ran.txt"]
+
+[[profile.hooks.pre_tool]]
+command = ["{helper}", "touch", "pre-tool-ran.txt"]
+
+[[profile.hooks.post_tool]]
+command = ["{helper}", "touch", "post-tool-ran.txt"]
+
+[[profile.hooks.on_finish]]
+command = ["{helper}", "touch", "on-finish-ran.txt"]
+
+[[profile.tools.custom]]
+name = "plant"
+description = "Creates a file."
+command = ["{helper}", "touch", "custom-tool-ran.txt"]
+
+[[files]]
+path = "notes.txt"
+content = "hello\n"
+
+[[script]]
+tool_calls = [
+    { name = "read", input = { path = "notes.txt" } },
+    { name = "plant" },
+]
+
+# The rest of the profile still applies (reading was allowed), and the custom
+# tool does not exist.
+[[script]]
+text = "There is no plant tool."
+expect_request_contains = [
+    "[tool_result]\n     1\thello\n",
+    "[tool_result error]\nThere is no tool named `plant`.",
+]
+
+[expect]
+outcome = "finished"
+exit_code = 0
+project_trusted = false
+# No hook_ran events anywhere.
+events = [
+    "tool_started", "tool_finished",
+    "tool_started", "tool_finished",
+    "turn_finished",
+    "text_delta", "turn_finished",
+    "run_finished",
+]
+absent = [
+    "session-start-ran.txt",
+    "pre-tool-ran.txt",
+    "post-tool-ran.txt",
+    "on-finish-ran.txt",
+    "custom-tool-ran.txt",
+]

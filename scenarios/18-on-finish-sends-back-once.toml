@@ -1,0 +1,28 @@
+name = "`on_finish` sends the agent back once, then allows the finish"
+prompt = "Fix the tests."
+
+[flags]
+trust_project = true
+
+# The helper exits with 2 the first time it runs and with 0 after that,
+# keeping count in a file.
+[[profile.hooks.on_finish]]
+command = ["{helper}", "refuse-times", "1", "finish-count.txt", "the tests still fail"]
+
+[[script]]
+text = "Done."
+
+[[script]]
+text = "Now they pass. Done."
+expect_request_contains = [
+    "[assistant]\nDone.\n[user]\nAn on_finish hook says the work is not finished:\nthe tests still fail",
+]
+
+[expect]
+outcome = "finished"
+exit_code = 0
+events = [
+    "text_delta", "turn_finished", "hook_ran",
+    "text_delta", "turn_finished", "hook_ran",
+    "run_finished",
+]

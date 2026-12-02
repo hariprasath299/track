@@ -15,7 +15,9 @@ tack-core.workspace = true
 tack-providers.workspace = true
 anyhow.workspace = true
 clap.workspace = true
+directories.workspace = true
 tokio = { workspace = true, features = ["rt-multi-thread", "macros", "signal"] }
+toml.workspace = true
 
 [dev-dependencies]
 tempfile.workspace = true

@@ -1,0 +1,47 @@
+name = "`post_tool` feedback reaches the model"
+prompt = "Read notes.txt."
+
+[flags]
+trust_project = true
+
+[profile.permissions]
+default = "allow"
+
+# Exit code 0 with output: the output is attached to the tool result.
+[[profile.hooks.post_tool]]
+match = "read"
+command = ["{helper}", "exit", "0", "lint: line 1 is too long"]
+
+# This hook prints what it received on standard input, which shows the model
+# (and this scenario) the JSON a hook is given.
+[[profile.hooks.post_tool]]
+match = "read"
+command = ["{helper}", "stdin"]
+
+[[files]]
+path = "notes.txt"
+content = "hello\n"
+
+[[script]]
+tool_calls = [{ name = "read", input = { path = "notes.txt" } }]
+
+[[script]]
+text = "Read it, and the linter has a complaint."
+expect_request_contains = [
+    "[tool_result]\n     1\thello\n\n\n[post_tool hook feedback]\nlint: line 1 is too long",
+    '"event":"post_tool"',
+    '"session_id":"scenario"',
+    '"profile":"default"',
+    '"tool_name":"read"',
+    '"tool_input":{"path":"notes.txt"}',
+    '"is_error":false',
+]
+
+[expect]
+outcome = "finished"
+exit_code = 0
+events = [
+    "tool_started", "hook_ran", "hook_ran", "tool_finished", "turn_finished",
+    "text_delta", "turn_finished",
+    "run_finished",
+]

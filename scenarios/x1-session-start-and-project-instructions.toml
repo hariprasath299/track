@@ -1,0 +1,37 @@
+name = "Extra: session_start output, AGENTS.md, and prompt.append all reach the system prompt"
+prompt = "Say hello."
+
+# Not one of the forty numbered scenarios. It covers parts of Phase 3 that
+# none of them touch.
+
+[flags]
+trust_project = true
+
+[profile.prompt]
+append = "Answer in one short sentence."
+
+# Exit code 0: what the hook prints is added to the model's context.
+[[profile.hooks.session_start]]
+command = ["{helper}", "exit", "0", "The current branch is main."]
+
+# Any other exit code: a warning for the user, and the session carries on.
+[[profile.hooks.session_start]]
+command = ["{helper}", "exit", "2", "ignored", "this hook is broken"]
+
+[[files]]
+path = "AGENTS.md"
+content = "Use tabs, not spaces.\n"
+
+[[script]]
+text = "Hello."
+expect_request_contains = [
+    "Answer in one short sentence.",
+    "# Environment\n",
+    "# Project instructions (from AGENTS.md)\nUse tabs, not spaces.",
+    "# Session context (from a session_start hook)\nThe current branch is main.",
+]
+
+[expect]
+outcome = "finished"
+exit_code = 0
+events = ["hook_ran", "hook_ran", "text_delta", "turn_finished", "run_finished"]

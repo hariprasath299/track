@@ -11,8 +11,10 @@ use serde_json::Value;
 use crate::agent::Agent;
 use crate::cancel::CancelToken;
 use crate::event::{AgentEvent, Frontend, PermissionReply, PermissionRequest, ToolStatus};
+use crate::hooks::{self, HookExit, HookPoint, HookToolResult};
 use crate::output;
 use crate::permission::{Action, session_key};
+use crate::profile::OnError;
 use crate::schema;
 use crate::tool::ToolOutput;
 
@@ -41,6 +43,7 @@ impl Agent {
         let name = &call.name;
         let invalid = |message: String| (ToolStatus::Invalid, ToolOutput::error(message));
         let denied = |message: String| (ToolStatus::Denied, ToolOutput::error(message));
+        let blocked = |message: String| (ToolStatus::Blocked, ToolOutput::error(message));
         let cancelled = || {
             let message = "The user cancelled before the tool finished.";
             (ToolStatus::Cancelled, ToolOutput::error(message))
@@ -68,7 +71,7 @@ impl Agent {
 
         // Step 2: compute the permission decision. An approval the user gave
         // "for this session" turns `ask` into `allow`.
-        let permissions = &self.config.permissions;
+        let permissions = &self.profile.permissions;
         let mut decision = permissions.decide(name, &call.input, &self.context.workspace);
         let grant = session_key(name, &call.input);
         if decision == Action::Ask && self.session_grants.contains(&grant) {
@@ -81,7 +84,38 @@ impl Agent {
             ));
         }
 
-        // Step 3 (`pre_tool` hooks) arrives in Phase 3.
+        // Step 3: run `pre_tool` hooks, in file order. The first one that
+        // objects, or that fails while the profile says a failure blocks,
+        // stops the call.
+        let pre_tool = &self.profile.hooks.pre_tool;
+        for hook in pre_tool.iter().filter(|hook| hooks::applies(hook, name)) {
+            let mut input = self.hook_input(HookPoint::PreTool);
+            input.tool_name = Some(name);
+            input.tool_input = Some(&call.input);
+            let Some(run) = hooks::run(hook, &input, cancel).await else {
+                return cancelled();
+            };
+            frontend.on_event(&run.event(HookPoint::PreTool, hook));
+            match run.exit {
+                HookExit::Passed => {}
+                HookExit::Refused => {
+                    return blocked(format!(
+                        "A pre_tool hook blocked this call to `{name}`: {}",
+                        run.stderr.trim()
+                    ));
+                }
+                HookExit::Failed if hook.on_error == OnError::Block => {
+                    return blocked(format!(
+                        "This call to `{name}` was blocked because a pre_tool hook that checks \
+                         it failed ({}). The hook is part of the user's setup. Do not retry; \
+                         tell the user.",
+                        run.failure
+                    ));
+                }
+                // `on_error = "continue"`: the event above is the warning.
+                HookExit::Failed => {}
+            }
+        }
 
         // Step 4: if the decision was `ask`, ask the front end.
         if decision == Action::Ask {
@@ -123,9 +157,37 @@ impl Agent {
             () = cancel.cancelled() => return cancelled(),
             output = tool.run(call.input.clone(), &mut self.context) => output,
         };
-        output.content = output::cap(output.content, self.config.tool_output_max_bytes);
+        let max_bytes = self.profile.context.tool_output_max_bytes;
+        output.content = output::cap(output.content, max_bytes);
 
-        // Step 7 (`post_tool` hooks) arrives in Phase 3.
+        // Step 7: run `post_tool` hooks and attach what they say to the
+        // result. A hook that fails is reported and otherwise ignored.
+        let post_tool = &self.profile.hooks.post_tool;
+        for hook in post_tool.iter().filter(|hook| hooks::applies(hook, name)) {
+            let run = {
+                let mut input = self.hook_input(HookPoint::PostTool);
+                input.tool_name = Some(name);
+                input.tool_input = Some(&call.input);
+                input.tool_result = Some(HookToolResult {
+                    content: &output.content,
+                    is_error: output.is_error,
+                });
+                hooks::run(hook, &input, cancel).await
+            };
+            // Cancelled: the tool itself did run, so its result stands.
+            let Some(run) = run else { break };
+            frontend.on_event(&run.event(HookPoint::PostTool, hook));
+            let (label, text) = match run.exit {
+                HookExit::Passed => ("feedback", run.stdout.trim()),
+                HookExit::Refused => ("error", run.stderr.trim()),
+                HookExit::Failed => continue,
+            };
+            if !text.is_empty() {
+                output
+                    .content
+                    .push_str(&format!("\n\n[post_tool hook {label}]\n{text}"));
+            }
+        }
 
         (ToolStatus::Ran, output)
     }

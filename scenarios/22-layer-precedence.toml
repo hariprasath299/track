@@ -1,0 +1,46 @@
+name = "Layer precedence: built-in, user, project, flag"
+prompt = "Keep echoing."
+
+# Four settings, each last set by a different layer.
+#
+#   setting                        built-in  user  project  flag   wins
+#   loop.max_tool_calls_per_turn   16        -     -        -      built-in
+#   loop.max_finish_retries        3         1     -        -      user
+#   context.keep_recent_turns      6         2     4        -      project
+#   loop.max_turns                 50        30    20       1      flag
+
+[user_profile.loop]
+max_turns = 30
+max_finish_retries = 1
+
+[user_profile.context]
+keep_recent_turns = 2
+
+[profile.loop]
+max_turns = 20
+
+[profile.context]
+keep_recent_turns = 4
+
+[profile.permissions]
+default = "allow"
+
+[flags]
+max_turns = 1
+
+# The flag's limit of one turn is what actually stops the run.
+[[script]]
+tool_calls = [{ name = "echo", input = { text = "one" } }]
+
+[[script]]
+error = "the model was called a second time"
+
+[expect]
+outcome = "max_turns"
+exit_code = 2
+
+[expect.config]
+"loop.max_tool_calls_per_turn" = 16
+"loop.max_finish_retries" = 1
+"context.keep_recent_turns" = 4
+"loop.max_turns" = 1

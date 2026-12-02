@@ -1,0 +1,16 @@
+name = "An unknown config key is a clear error"
+prompt = "Say hello."
+
+# A typo: the key is `max_turns`.
+[profile.loop]
+max_turn = 5
+
+[[script]]
+error = "the model was called although the profile is invalid"
+
+[expect]
+outcome = "error"
+exit_code = 1
+# The message names the key, suggests the right one, and names the file.
+error_contains = ["unknown field `max_turn`", "`max_turns`", "default.toml"]
+events = []

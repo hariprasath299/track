@@ -6,7 +6,7 @@
 //! its output cannot grow without bound, and it cannot outlive its timeout or
 //! a cancellation, even if it has started other processes.
 
-use std::io::Read as _;
+use std::io::{PipeWriter, Read as _, Write as _};
 use std::process::Stdio;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
@@ -21,60 +21,86 @@ use crate::output::HeadTail;
 /// forever; after this long tack stops listening to it.
 const OUTPUT_GRACE: Duration = Duration::from_secs(1);
 
+/// How to run a command.
+#[derive(Debug, Clone, Copy)]
+pub struct Options<'a> {
+    /// The longest the command may run.
+    pub timeout: Duration,
+    /// The size limit for each captured stream.
+    pub max_output_bytes: usize,
+    /// Text to feed to the command's standard input. `None` gives it no input.
+    pub stdin: Option<&'a str>,
+    /// False: standard error is mixed into `output` in the order written.
+    /// True: it is captured on its own, in `stderr`.
+    pub split_stderr: bool,
+}
+
 /// What a command did.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Finished {
-    /// Standard output and standard error, interleaved as they were written,
-    /// shortened to the size limit.
+    /// Standard output, shortened to the size limit. Includes standard error
+    /// unless `split_stderr` was set.
     pub output: String,
+    /// Standard error when `split_stderr` was set, otherwise empty.
+    pub stderr: String,
     /// The exit code. `None` when the command was killed.
     pub exit_code: Option<i32>,
     /// True when the command ran out of time and was killed.
     pub timed_out: bool,
 }
 
-/// Runs `command` to completion or until `timeout` passes.
+/// Runs `command` to completion or until the timeout passes.
 ///
-/// The command gets no input. On timeout the command and every process it
-/// started are killed. The same happens if the returned future is dropped
-/// before it finishes, which is how cancellation reaches a running command.
-pub async fn run(
-    mut command: Command,
-    timeout: Duration,
-    max_output_bytes: usize,
-) -> std::io::Result<Finished> {
-    // One pipe for both streams keeps the output in the order it was written.
-    let (mut reader, writer) = std::io::pipe()?;
-    command
-        .stdin(Stdio::null())
-        .stdout(writer.try_clone()?)
-        .stderr(writer);
+/// On timeout the command and every process it started are killed. The same
+/// happens if the returned future is dropped before it finishes, which is how
+/// cancellation reaches a running command.
+pub async fn run(mut command: Command, options: Options<'_>) -> std::io::Result<Finished> {
+    // Without `split_stderr`, one pipe for both streams keeps the output in
+    // the order it was written.
+    let (stdout_writer, stdout) = Capture::start(options.max_output_bytes)?;
+    let stderr = if options.split_stderr {
+        let (stderr_writer, stderr) = Capture::start(options.max_output_bytes)?;
+        command.stderr(stderr_writer);
+        Some(stderr)
+    } else {
+        command.stderr(stdout_writer.try_clone()?);
+        None
+    };
+    command.stdout(stdout_writer);
+
+    let input = match options.stdin {
+        Some(text) => {
+            let (reader, writer) = std::io::pipe()?;
+            command.stdin(reader);
+            Some((writer, text.to_string()))
+        }
+        None => {
+            command.stdin(Stdio::null());
+            None
+        }
+    };
+
     // On Unix the command leads its own process group, so the whole group can
     // be killed at once.
     #[cfg(unix)]
     command.process_group(0);
 
     let mut child = command.spawn()?;
-    // `command` still holds the write end of the pipe. Until it is dropped
-    // the reader below would never see the end of the output.
+    // `command` still holds its ends of the pipes. Until it is dropped the
+    // readers would never see the end of the output.
     drop(command);
     let mut kill_on_drop = KillTreeOnDrop(child.id());
 
-    // Reading a pipe blocks, so it gets a plain thread. (Not tokio's blocking
-    // pool: the runtime waits for that pool on shutdown, and this thread can
-    // be stuck for as long as a leftover background process lives.)
-    let collected = Arc::new(Mutex::new(HeadTail::new(max_output_bytes)));
-    let sink = Arc::clone(&collected);
-    let (reader_done, mut output_ended) = oneshot::channel::<()>();
-    std::thread::spawn(move || {
-        let _reader_done = reader_done;
-        let mut chunk = [0u8; 8192];
-        while let Ok(count @ 1..) = reader.read(&mut chunk) {
-            lock(&sink).push(&chunk[..count]);
-        }
-    });
+    if let Some((mut writer, text)) = input {
+        // On its own thread, so a command that never reads its input cannot
+        // block tack. A failed write means the command exited or closed its
+        // input early, which is its right.
+        std::thread::spawn(move || {
+            let _ = writer.write_all(text.as_bytes());
+        });
+    }
 
-    let (exit_code, timed_out) = match tokio::time::timeout(timeout, child.wait()).await {
+    let (exit_code, timed_out) = match tokio::time::timeout(options.timeout, child.wait()).await {
         Ok(status) => {
             let status = status?;
             kill_on_drop.0 = None;
@@ -88,16 +114,54 @@ pub async fn run(
         }
     };
 
-    let _ = tokio::time::timeout(OUTPUT_GRACE, &mut output_ended).await;
-    let output = std::mem::replace(&mut *lock(&collected), HeadTail::new(0)).finish();
+    let output = stdout.finish().await;
+    let stderr = match stderr {
+        Some(stderr) => stderr.finish().await,
+        None => String::new(),
+    };
     Ok(Finished {
         output,
+        stderr,
         exit_code,
         timed_out,
     })
 }
 
-/// Locks the output collector. A poisoned lock only means the reader thread
+/// One output stream being read in the background.
+struct Capture {
+    collected: Arc<Mutex<HeadTail>>,
+    ended: oneshot::Receiver<()>,
+}
+
+impl Capture {
+    /// Starts reading. Returns the end of the pipe to give to the command.
+    fn start(max_bytes: usize) -> std::io::Result<(PipeWriter, Self)> {
+        let (mut reader, writer) = std::io::pipe()?;
+        let collected = Arc::new(Mutex::new(HeadTail::new(max_bytes)));
+        let sink = Arc::clone(&collected);
+        let (reader_done, ended) = oneshot::channel::<()>();
+        // Reading a pipe blocks, so it gets a plain thread. (Not tokio's
+        // blocking pool: the runtime waits for that pool on shutdown, and
+        // this thread can be stuck for as long as a leftover background
+        // process lives.)
+        std::thread::spawn(move || {
+            let _reader_done = reader_done;
+            let mut chunk = [0u8; 8192];
+            while let Ok(count @ 1..) = reader.read(&mut chunk) {
+                lock(&sink).push(&chunk[..count]);
+            }
+        });
+        Ok((writer, Self { collected, ended }))
+    }
+
+    /// What was read. Call after the command has exited.
+    async fn finish(mut self) -> String {
+        let _ = tokio::time::timeout(OUTPUT_GRACE, &mut self.ended).await;
+        std::mem::replace(&mut *lock(&self.collected), HeadTail::new(0)).finish()
+    }
+}
+
+/// Locks an output collector. A poisoned lock only means the reader thread
 /// panicked; what it collected before that is still worth returning.
 fn lock(collector: &Mutex<HeadTail>) -> MutexGuard<'_, HeadTail> {
     collector.lock().unwrap_or_else(PoisonError::into_inner)

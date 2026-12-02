@@ -13,17 +13,15 @@
 //! # platform = "unix"         run only on unix or only on windows
 //! # cancel_after_ms = 500     cancel the run this long after it starts
 //!
-//! [profile.loop]              # optional inline profile, shaped like a profile file
+//! [profile]                   # the project's `default` profile, as in a profile file
+//! [profile.permissions]       # (the built-in default is "ask", which the
+//! default = "allow"           #  test front end denies)
+//!
+//! [user_profile]              # the user's `default` profile, same shape
+//!
+//! [flags]                     # command-line flags
 //! max_turns = 2
-//! [profile.context]
-//! tool_output_max_bytes = 600
-//! [profile.tools.shell]
-//! timeout_secs = 5
-//! [profile.permissions]       # default is "ask", which the test front end denies
-//! default = "allow"
-//! [[profile.permissions.rules]]
-//! tool = "write"
-//! action = "deny"
+//! trust_project = true        # needed for the project's hooks and custom tools to load
 //!
 //! [[files]]                   # files in the workspace before the run
 //! path = "notes.txt"
@@ -46,13 +44,24 @@
 //! outcome = "finished"        # finished | max_turns | error | cancelled
 //! exit_code = 0
 //! events = ["text_delta", "turn_finished", "run_finished"]   # optional
-//! error_contains = "..."      # optional, for outcome = "error"
+//! error_contains = ["..."]    # for outcome = "error": parts of the message
+//! project_trusted = false     # whether the project's commands were loaded
 //! absent = ["late.txt"]       # workspace paths that must not exist
 //! settle_ms = 3000            # wait this long before checking files
+//! [expect.config]             # values of the merged profile, by dotted key
+//! "loop.max_turns" = 2
 //! [[expect.files]]            # workspace files that must have exactly this content
 //! path = "notes.txt"
 //! content = "hello\n"
 //! ```
+//!
+//! The run loads the profile `default` through the real loader: the built-in
+//! profile, then `[user_profile]`, then `[profile]`, then `[flags]`. A profile
+//! that fails to load counts as a run with the outcome `error` and no events.
+//!
+//! In `[profile]` and `[user_profile]`, the text `{helper}` is replaced by the
+//! path of the `tack-test-helper` program, for use as a hook or custom tool
+//! command (see `src/bin/tack-test-helper.rs`).
 //!
 //! The `[[script]]` keys are those of `tack_providers::scripted::ScriptStep`.
 //! `events` lists event types in order; a run of consecutive `text_delta`
@@ -62,7 +71,7 @@
 //! as two files, one with `platform = "unix"` and one with `platform =
 //! "windows"`, so every platform still runs it.
 //!
-//! Scenarios have every built-in tool plus one that exists only here:
+//! Scenarios have the profile's tools plus one that exists only here:
 //! [`EchoTool`]. The test front end denies every permission request, as
 //! headless mode does.
 
@@ -73,12 +82,11 @@ use std::time::Duration;
 
 use serde::Deserialize;
 use serde_json::{Value, json};
-use tack_core::agent::{Agent, AgentConfig};
+use tack_core::agent::Agent;
 use tack_core::cancel::CancelToken;
 use tack_core::event::{AgentEvent, Frontend, Outcome, PermissionReply, PermissionRequest};
-use tack_core::permission::Permissions;
+use tack_core::profile::{self, Flags, Profile, Sources, Trust};
 use tack_core::tool::{BoxFuture, Tool, ToolContext, ToolOutput};
-use tack_core::tools::shell::ShellSettings;
 use tack_core::workspace::Workspace;
 use tack_providers::scripted::{ScriptStep, ScriptedProvider};
 use thiserror::Error;
@@ -98,9 +106,15 @@ pub struct Scenario {
     pub platform: Option<Platform>,
     /// If set, the run is cancelled this many milliseconds after it starts.
     pub cancel_after_ms: Option<u64>,
-    /// Settings that differ from the defaults.
+    /// The project's `default` profile. Not written when empty.
     #[serde(default)]
-    pub profile: InlineProfile,
+    pub profile: toml::Table,
+    /// The user's `default` profile. Not written when empty.
+    #[serde(default)]
+    pub user_profile: toml::Table,
+    /// Command-line flags.
+    #[serde(default)]
+    pub flags: ScenarioFlags,
     /// Files in the workspace before the run.
     #[serde(default)]
     pub files: Vec<FileSpec>,
@@ -111,6 +125,7 @@ pub struct Scenario {
     #[serde(default)]
     pub links_to_outside: Vec<String>,
     /// The model's replies, one per model call.
+    #[serde(default)]
     pub script: Vec<ScriptStep>,
     /// What must be true after the run.
     pub expect: Expect,
@@ -137,6 +152,17 @@ impl Scenario {
     }
 }
 
+/// The command-line flags a scenario passes.
+#[derive(Debug, Default, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ScenarioFlags {
+    /// `--max-turns`.
+    pub max_turns: Option<u32>,
+    /// `--trust-project`.
+    #[serde(default)]
+    pub trust_project: bool,
+}
+
 /// A file and its content. Paths use `/` and are relative.
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -145,46 +171,6 @@ pub struct FileSpec {
     pub path: String,
     /// The exact content.
     pub content: String,
-}
-
-/// The part of a profile a scenario can set. It grows with the profile system
-/// (Phase 3) and keeps the shape of a profile file.
-#[derive(Debug, Default, Deserialize)]
-#[serde(default, deny_unknown_fields)]
-pub struct InlineProfile {
-    /// The `[profile.loop]` table.
-    #[serde(rename = "loop")]
-    pub loop_settings: LoopSettings,
-    /// The `[profile.context]` table.
-    pub context: ContextSettings,
-    /// The `[profile.tools]` table.
-    pub tools: ToolsSettings,
-    /// The `[profile.permissions]` table.
-    pub permissions: Permissions,
-}
-
-/// The `[loop]` table of a profile.
-#[derive(Debug, Default, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct LoopSettings {
-    /// The most turns one run may take.
-    pub max_turns: Option<u32>,
-}
-
-/// The `[context]` table of a profile.
-#[derive(Debug, Default, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct ContextSettings {
-    /// The size limit for one tool's output, in bytes.
-    pub tool_output_max_bytes: Option<usize>,
-}
-
-/// The `[tools]` table of a profile.
-#[derive(Debug, Default, Deserialize)]
-#[serde(default, deny_unknown_fields)]
-pub struct ToolsSettings {
-    /// The `[tools.shell]` table.
-    pub shell: ShellSettings,
 }
 
 /// What a scenario expects of its run.
@@ -197,8 +183,15 @@ pub struct Expect {
     pub exit_code: u8,
     /// The types of the events, in order. Not checked when left out.
     pub events: Option<Vec<String>>,
-    /// Text the error message must contain. Not checked when left out.
-    pub error_contains: Option<String>,
+    /// Pieces of text the error message must contain.
+    #[serde(default)]
+    pub error_contains: Vec<String>,
+    /// Whether the project's hooks and custom tools were loaded. Not checked
+    /// when left out.
+    pub project_trusted: Option<bool>,
+    /// Values the merged profile must have, by dotted key.
+    #[serde(default)]
+    pub config: toml::Table,
     /// Workspace files that must exist with exactly this content.
     #[serde(default)]
     pub files: Vec<FileSpec>,
@@ -246,8 +239,10 @@ pub fn load(path: &Path) -> Result<Scenario, ScenarioError> {
 
 /// Runs a scenario and returns every way the run differed from what the
 /// scenario expects. An empty list means the scenario passed.
-pub async fn run(scenario: &Scenario) -> Vec<String> {
-    match tokio::time::timeout(SCENARIO_TIMEOUT, run_unlimited(scenario)).await {
+///
+/// `helper` is the path of the `tack-test-helper` program.
+pub async fn run(scenario: &Scenario, helper: &Path) -> Vec<String> {
+    match tokio::time::timeout(SCENARIO_TIMEOUT, run_unlimited(scenario, helper)).await {
         Ok(Ok(problems)) => problems,
         Ok(Err(error)) => vec![format!("setup failed: {error}")],
         Err(_) => vec![format!(
@@ -257,38 +252,87 @@ pub async fn run(scenario: &Scenario) -> Vec<String> {
     }
 }
 
-async fn run_unlimited(scenario: &Scenario) -> std::io::Result<Vec<String>> {
-    // Set up the workspace, and the folder outside it.
+/// What a run produced, for comparing with the expectations.
+struct Observed {
+    outcome: Outcome,
+    events: Vec<AgentEvent>,
+    /// The merged profile, if it loaded.
+    profile: Option<Profile>,
+    /// Whether the project's commands were loaded, if it defines any.
+    project_trusted: Option<bool>,
+}
+
+async fn run_unlimited(scenario: &Scenario, helper: &Path) -> std::io::Result<Vec<String>> {
+    // Set up the workspace, the folder outside it, and the user's config folder.
     let workspace_dir = tempfile::tempdir()?;
     let outside_dir = tempfile::tempdir()?;
+    let user_dir = tempfile::tempdir()?;
     write_files(workspace_dir.path(), &scenario.files)?;
     write_files(outside_dir.path(), &scenario.outside_files)?;
     for link in &scenario.links_to_outside {
         link_folder(&workspace_dir.path().join(link), outside_dir.path())?;
     }
-    let workspace = Workspace::new(workspace_dir.path()).map_err(std::io::Error::other)?;
-
-    // Build the agent from the inline profile.
-    let profile = &scenario.profile;
-    profile
-        .permissions
-        .validate()
-        .map_err(std::io::Error::other)?;
-    let mut config = AgentConfig {
-        permissions: profile.permissions.clone(),
-        shell: profile.tools.shell.clone(),
-        ..AgentConfig::default()
+    let sources = Sources {
+        user_dir: Some(user_dir.path().to_path_buf()),
+        workspace: workspace_dir.path().to_path_buf(),
     };
-    if let Some(max_turns) = profile.loop_settings.max_turns {
-        config.max_turns = max_turns;
-    }
-    if let Some(max_bytes) = profile.context.tool_output_max_bytes {
-        config.tool_output_max_bytes = max_bytes;
-    }
-    let mut tools = tack_core::tools::builtin();
-    tools.register(Box::new(EchoTool));
+    let helper = helper.to_string_lossy();
+    write_profile(
+        &sources.project_dir().join("default.toml"),
+        &scenario.profile,
+        &helper,
+    )?;
+    write_profile(
+        &user_dir.path().join("profiles").join("default.toml"),
+        &scenario.user_profile,
+        &helper,
+    )?;
+
+    let observed = observe(scenario, &sources).await?;
+
+    let expect = &scenario.expect;
+    tokio::time::sleep(Duration::from_millis(expect.settle_ms)).await;
+    let mut problems = compare_run(expect, &observed);
+    compare_files(expect, workspace_dir.path(), &mut problems);
+    Ok(problems)
+}
+
+/// Loads the profile and runs the agent, as `tack run` would.
+async fn observe(scenario: &Scenario, sources: &Sources) -> std::io::Result<Observed> {
+    let failed_before_start = |message: String| Observed {
+        outcome: Outcome::Error { message },
+        events: Vec::new(),
+        profile: None,
+        project_trusted: None,
+    };
+
+    let flags = Flags {
+        max_turns: scenario.flags.max_turns,
+        script: None,
+    };
+    let trust = if scenario.flags.trust_project {
+        Trust::Project
+    } else {
+        Trust::StoredOnly
+    };
+    let loaded = match profile::load("default", sources, &flags, trust) {
+        Ok(loaded) => loaded,
+        Err(error) => return Ok(failed_before_start(error.to_string())),
+    };
+    let project_trusted = loaded.project_commands.map(|commands| commands.trusted);
+
+    let workspace = Workspace::new(&sources.workspace).map_err(std::io::Error::other)?;
     let provider = ScriptedProvider::new(scenario.script.clone());
-    let mut agent = Agent::new(Box::new(provider), tools, config, workspace);
+    let mut agent = match Agent::new(
+        Box::new(provider),
+        loaded.profile,
+        workspace,
+        "scenario".to_string(),
+    ) {
+        Ok(agent) => agent,
+        Err(error) => return Ok(failed_before_start(error.to_string())),
+    };
+    agent.register_tool(Box::new(EchoTool));
 
     // Run, cancelling part-way if the scenario asks for it.
     let cancel = CancelToken::new();
@@ -301,13 +345,12 @@ async fn run_unlimited(scenario: &Scenario) -> std::io::Result<Vec<String>> {
     }
     let mut recorder = Recorder::default();
     let outcome = agent.run(&scenario.prompt, &mut recorder, &cancel).await;
-
-    // Compare.
-    let expect = &scenario.expect;
-    tokio::time::sleep(Duration::from_millis(expect.settle_ms)).await;
-    let mut problems = compare_run(expect, &outcome, &recorder.events);
-    compare_files(expect, workspace_dir.path(), &mut problems);
-    Ok(problems)
+    Ok(Observed {
+        outcome,
+        events: recorder.events,
+        profile: Some(agent.profile().clone()),
+        project_trusted,
+    })
 }
 
 fn write_files(root: &Path, files: &[FileSpec]) -> std::io::Result<()> {
@@ -319,6 +362,39 @@ fn write_files(root: &Path, files: &[FileSpec]) -> std::io::Result<()> {
         std::fs::write(path, &file.content)?;
     }
     Ok(())
+}
+
+/// Writes an inline profile to `path`, with `{helper}` filled in. Writes
+/// nothing for an empty profile, so that layer then does not exist.
+fn write_profile(path: &Path, profile: &toml::Table, helper: &str) -> std::io::Result<()> {
+    if profile.is_empty() {
+        return Ok(());
+    }
+    let mut profile = toml::Value::Table(profile.clone());
+    fill_in_helper(&mut profile, helper);
+    let text = toml::to_string(&profile).map_err(std::io::Error::other)?;
+    if let Some(parent) = path.parent() {
+        std::fs::create_dir_all(parent)?;
+    }
+    std::fs::write(path, text)
+}
+
+/// Replaces `{helper}` in every string of a TOML value.
+fn fill_in_helper(value: &mut toml::Value, helper: &str) {
+    match value {
+        toml::Value::String(text) => *text = text.replace("{helper}", helper),
+        toml::Value::Array(items) => {
+            for item in items {
+                fill_in_helper(item, helper);
+            }
+        }
+        toml::Value::Table(table) => {
+            for (_, item) in table.iter_mut() {
+                fill_in_helper(item, helper);
+            }
+        }
+        _ => {}
+    }
 }
 
 /// Makes `link` a folder link to `target`.
@@ -347,7 +423,8 @@ fn link_folder(link: &Path, target: &Path) -> std::io::Result<()> {
     }
 }
 
-fn compare_run(expect: &Expect, outcome: &Outcome, events: &[AgentEvent]) -> Vec<String> {
+fn compare_run(expect: &Expect, observed: &Observed) -> Vec<String> {
+    let outcome = &observed.outcome;
     let mut problems = Vec::new();
     if outcome.name() != expect.outcome {
         problems.push(format!(
@@ -362,7 +439,7 @@ fn compare_run(expect: &Expect, outcome: &Outcome, events: &[AgentEvent]) -> Vec
             outcome.exit_code()
         ));
     }
-    if let Some(expected) = &expect.error_contains {
+    for expected in &expect.error_contains {
         match outcome {
             Outcome::Error { message } if message.contains(expected.as_str()) => {}
             other => problems.push(format!(
@@ -371,10 +448,34 @@ fn compare_run(expect: &Expect, outcome: &Outcome, events: &[AgentEvent]) -> Vec
         }
     }
     if let Some(expected) = &expect.events {
-        let mut actual: Vec<String> = events.iter().map(event_type).collect();
+        let mut actual: Vec<String> = observed.events.iter().map(event_type).collect();
         actual.dedup_by(|next, previous| next == "text_delta" && previous == "text_delta");
         if actual != *expected {
             problems.push(format!("events: expected {expected:?}, got {actual:?}"));
+        }
+    }
+    if let Some(expected) = expect.project_trusted
+        && observed.project_trusted != Some(expected)
+    {
+        problems.push(format!(
+            "project trusted: expected {expected}, got {:?} (None means the project defines \
+             no commands)",
+            observed.project_trusted
+        ));
+    }
+    if !expect.config.is_empty() {
+        let merged = observed
+            .profile
+            .as_ref()
+            .and_then(|profile| toml::Value::try_from(profile).ok());
+        for (key, expected) in &expect.config {
+            let actual = merged.as_ref().and_then(|merged| {
+                key.split('.')
+                    .try_fold(merged, |value, part| value.get(part))
+            });
+            if actual != Some(expected) {
+                problems.push(format!("config {key}: expected {expected}, got {actual:?}"));
+            }
         }
     }
     problems

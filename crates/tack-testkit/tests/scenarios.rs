@@ -18,6 +18,9 @@ async fn scenario_suite() {
     paths.sort();
     assert!(!paths.is_empty(), "no scenarios found in {}", dir.display());
 
+    // Cargo builds the helper program before this test and tells us where it is.
+    let helper = Path::new(env!("CARGO_BIN_EXE_tack-test-helper"));
+
     let mut failed = Vec::new();
     for path in &paths {
         let file = path.file_name().unwrap().to_string_lossy();
@@ -26,7 +29,7 @@ async fn scenario_suite() {
                 println!("skip  {file} (written for another platform)");
                 continue;
             }
-            Ok(scenario) => tack_testkit::run(&scenario).await,
+            Ok(scenario) => tack_testkit::run(&scenario, helper).await,
             Err(error) => vec![error.to_string()],
         };
         if problems.is_empty() {

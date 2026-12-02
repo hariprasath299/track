@@ -1,5 +1,5 @@
 //! The built-in tools: `read`, `write`, `edit`, `glob`, `grep`, `shell`, and
-//! `todo`.
+//! `todo`. Also custom tools, which a profile defines as commands.
 //!
 //! Each tool is one file with the same shape: an `Input` struct, a `Tool`
 //! implementation holding the name, the description and the schema the model
@@ -11,6 +11,7 @@
 // modest trees. Move `glob` and `grep` to `spawn_blocking` if large
 // repositories make the interface stutter.
 
+mod custom;
 mod edit;
 mod glob;
 mod grep;
@@ -25,19 +26,38 @@ use std::hash::{DefaultHasher, Hash as _, Hasher as _};
 use serde::de::DeserializeOwned;
 use serde_json::Value;
 
-use crate::tool::ToolRegistry;
+use crate::profile::ToolsSection;
+use crate::tool::{Tool, ToolRegistry};
 
-/// A registry holding every built-in tool.
-pub fn builtin() -> ToolRegistry {
-    let mut tools = ToolRegistry::new();
-    tools.register(Box::new(read::ReadTool));
-    tools.register(Box::new(write::WriteTool));
-    tools.register(Box::new(edit::EditTool));
-    tools.register(Box::new(glob::GlobTool));
-    tools.register(Box::new(grep::GrepTool));
-    tools.register(Box::new(shell::ShellTool));
-    tools.register(Box::new(todo::TodoTool));
-    tools
+/// The names of the built-in tools, in the order the model is shown them.
+pub const BUILTIN_NAMES: [&str; 7] = ["read", "write", "edit", "glob", "grep", "shell", "todo"];
+
+/// The built-in tool of this name.
+fn builtin(name: &str) -> Option<Box<dyn Tool>> {
+    Some(match name {
+        "read" => Box::new(read::ReadTool),
+        "write" => Box::new(write::WriteTool),
+        "edit" => Box::new(edit::EditTool),
+        "glob" => Box::new(glob::GlobTool),
+        "grep" => Box::new(grep::GrepTool),
+        "shell" => Box::new(shell::ShellTool),
+        "todo" => Box::new(todo::TodoTool),
+        _ => return None,
+    })
+}
+
+/// The tools a profile gives the model: the built-in tools it enables, then
+/// its custom tools. Names that are not built-in tools are skipped; profile
+/// validation has already reported them.
+pub fn from_profile(tools: &ToolsSection) -> ToolRegistry {
+    let mut registry = ToolRegistry::new();
+    for tool in tools.enabled.iter().filter_map(|name| builtin(name)) {
+        registry.register(tool);
+    }
+    for spec in &tools.custom {
+        registry.register(Box::new(custom::CustomTool::new(spec.clone())));
+    }
+    registry
 }
 
 /// Turns a tool's JSON input into its `Input` struct. The input has already

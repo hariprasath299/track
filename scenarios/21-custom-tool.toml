@@ -1,0 +1,45 @@
+name = "A custom tool runs with a substituted parameter, and a parameter containing spaces and shell metacharacters arrives as one argument"
+prompt = "Show the arguments."
+
+[flags]
+trust_project = true
+
+[profile.permissions]
+default = "allow"
+
+# The helper prints each argument it receives on its own line.
+[[profile.tools.custom]]
+name = "show_args"
+description = "Prints the arguments it is given."
+command = ["{helper}", "args", "--label={label}", "{text}"]
+
+[profile.tools.custom.params.text]
+type = "string"
+description = "The text to show"
+required = true
+
+[profile.tools.custom.params.label]
+type = "string"
+description = "An optional label"
+
+# First call: no label, so the argument that mentions it is left out, and a
+# text full of things a shell would act on.
+[[script]]
+tool_calls = [
+    { name = "show_args", input = { text = "two words; rm -rf / && echo $(whoami) | cat > out.txt" } },
+    { name = "show_args", input = { text = "plain", label = "x y" } },
+]
+
+[[script]]
+text = "Each value arrived as one argument."
+expect_request_contains = [
+    "[tool_result]\n1 arguments\n[1] two words; rm -rf / && echo $(whoami) | cat > out.txt\nExit code: 0",
+    "[tool_result]\n2 arguments\n[1] --label=x y\n[2] plain\nExit code: 0",
+]
+
+[expect]
+outcome = "finished"
+exit_code = 0
+project_trusted = true
+# No shell ran, so the redirection in the text created nothing.
+absent = ["out.txt"]

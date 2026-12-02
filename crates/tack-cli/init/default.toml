@@ -1,0 +1,91 @@
+# This project's settings for the `default` profile.
+#
+# Only write what you want to change. Everything else comes from your user
+# profile, if you have one, and then from tack's built-in defaults. To see
+# the result and where each value comes from:
+#
+#     tack config show --origin
+#
+# To check this file after editing it:
+#
+#     tack config validate
+
+description = "Project profile"
+
+# [loop]
+# max_turns = 50                 # model calls allowed per prompt
+
+# [prompt]
+# append = "Always run the tests before saying you are done."
+
+# --- Permissions -------------------------------------------------------------
+# Every tool call is allowed, asked about, or denied. If several rules match,
+# the strictest wins (deny, then ask, then allow). If none match, `default`
+# applies. Note that this list replaces the built-in rules as a whole, so the
+# built-in ones are repeated here.
+#
+# File tools can only reach files inside this project, whatever the rules say.
+# The shell tool is not confined: a shell command can touch anything you can.
+
+[permissions]
+default = "ask"
+
+[[permissions.rules]]
+tool = "read"
+action = "allow"
+
+[[permissions.rules]]
+tool = "glob"
+action = "allow"
+
+[[permissions.rules]]
+tool = "grep"
+action = "allow"
+
+[[permissions.rules]]
+tool = "todo"
+action = "allow"
+
+# Examples:
+#
+# [[permissions.rules]]
+# tool = "edit"
+# path = "src/**"                # a glob on the file's path
+# action = "allow"
+#
+# [[permissions.rules]]
+# tool = "shell"
+# command = "git status*"        # a glob on the command line; beware that a
+# action = "allow"               # trailing * also matches "git status; rm -rf ."
+
+# --- Hooks -------------------------------------------------------------------
+# A hook is a command tack runs at a fixed point. It gets a JSON object on
+# standard input and answers with its exit code. The examples below use the
+# Python scripts in .tack/hooks/; any program will do.
+#
+# Because hooks run commands, tack loads them from a project file like this
+# one only once you have trusted the project (`tack run --trust-project`).
+#
+# [[hooks.pre_tool]]             # before a tool runs; exit code 2 blocks it
+# match = "shell"                # a glob on the tool name
+# command = ["python", ".tack/hooks/check_command.py"]
+# timeout_secs = 10
+#
+# [[hooks.on_finish]]            # when the agent wants to stop; exit code 2
+# command = ["python", ".tack/hooks/tests_must_pass.py"]   # sends it back to work
+# timeout_secs = 600
+
+# --- Custom tools ------------------------------------------------------------
+# A custom tool is a command the model can call by name. `{filter}` is
+# replaced by the value the model gives. The command is run directly, never
+# through a shell, so a value cannot add arguments or commands.
+#
+# [[tools.custom]]
+# name = "run_tests"
+# description = "Run the project's tests, optionally filtered by name."
+# command = ["cargo", "test", "{filter}"]
+# timeout_secs = 600
+# [tools.custom.params.filter]
+# type = "string"
+# description = "Substring of test names to run"
+# required = false

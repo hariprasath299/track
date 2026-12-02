@@ -2,10 +2,12 @@
 //!
 //! This crate exists to turn a command line into calls on `tack-core`, so the
 //! core never has to know how it was started. Argument parsing is here;
-//! `tack run` is in [`headless`].
+//! `tack run` is in [`headless`]; the commands that inspect and create
+//! profiles are in [`config`].
 
 #![forbid(unsafe_code)]
 
+mod config;
 mod headless;
 
 use std::path::PathBuf;
@@ -27,6 +29,17 @@ enum Command {
     ///
     /// Exit codes: 0 finished, 1 error, 2 stopped at the turn limit, 3 cancelled.
     Run(RunArgs),
+
+    /// Write a commented starter profile and example hooks into `.tack/`.
+    Init,
+
+    /// Show or check the merged profile.
+    #[command(subcommand)]
+    Config(ConfigCommand),
+
+    /// List the profiles that can be used.
+    #[command(subcommand)]
+    Profiles(ProfilesCommand),
 }
 
 /// Arguments of `tack run`.
@@ -35,19 +48,62 @@ struct RunArgs {
     /// The prompt to send to the model.
     prompt: String,
 
-    /// Stop after this many turns (model calls).
+    /// The profile to use.
+    #[arg(long, value_name = "NAME", default_value = "default")]
+    profile: String,
+
+    /// Stop after this many turns (model calls). Overrides the profile.
     #[arg(long, value_name = "N")]
     max_turns: Option<u32>,
 
+    /// Load the hooks and custom tools this project's profile defines.
+    /// Without this flag they are loaded only if the project was trusted before.
+    #[arg(long)]
+    trust_project: bool,
+
     /// Use the scripted provider, replaying model replies from this TOML file.
+    /// Overrides the profile.
     #[arg(long, value_name = "FILE")]
     script: Option<PathBuf>,
+}
+
+#[derive(Subcommand)]
+enum ConfigCommand {
+    /// Print the profile after all layers are merged.
+    Show {
+        /// The profile to show.
+        #[arg(long, value_name = "NAME", default_value = "default")]
+        profile: String,
+        /// Print one setting per line with the layer it came from.
+        #[arg(long)]
+        origin: bool,
+    },
+    /// Check the profile without running anything.
+    Validate {
+        /// The profile to check.
+        #[arg(long, value_name = "NAME", default_value = "default")]
+        profile: String,
+    },
+}
+
+#[derive(Subcommand)]
+enum ProfilesCommand {
+    /// List profile names and the layers that define each.
+    List,
 }
 
 #[tokio::main]
 async fn main() -> ExitCode {
     let result = match Cli::parse().command {
         Some(Command::Run(args)) => headless::run(args).await,
+        Some(Command::Init) => config::init().map(|()| 0),
+        Some(Command::Config(ConfigCommand::Show { profile, origin })) => {
+            config::show(&profile, origin).map(|()| 0)
+        }
+        Some(Command::Config(ConfigCommand::Validate { profile })) => {
+            config::validate(&profile).map(|()| 0)
+        }
+        Some(Command::Profiles(ProfilesCommand::List)) => config::list().map(|()| 0),
         None => {
             println!("The full-screen interface is not built yet. Try `tack run --help`.");
             Ok(0)

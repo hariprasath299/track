@@ -1,0 +1,69 @@
+# The built-in `default` profile.
+#
+# This file is embedded in the tack binary. It lists every setting with its
+# default value, so it doubles as a reference. To change a setting, do not
+# edit this file: create a profile of the same name in your user config folder
+# or in `<project>/.tack/profiles/default.toml` (run `tack init`), holding
+# only the settings you want to change. Layers are merged, later ones winning:
+# built-in, user, project, command-line flags.
+
+name = "default"
+description = "General coding profile"
+
+[model]
+provider = "scripted"            # scripted | anthropic | openai-compatible
+model = ""                       # required for real providers
+base_url = ""                    # optional override of the provider's address
+api_key_env = ""                 # name of the environment variable holding the key
+max_output_tokens = 8192
+script = ""                      # scripted provider only: TOML file of replies
+
+[prompt]
+system_file = ""                 # file to use instead of the built-in system prompt
+append = ""                      # extra text added after the system prompt
+load_agents_md = true            # add AGENTS.md from the workspace root, if present
+
+[loop]
+max_turns = 50                   # model calls allowed per user input
+max_tool_calls_per_turn = 16
+max_finish_retries = 3           # times an on_finish hook may send the agent back
+
+[context]
+window_tokens = 200000
+compact_at = 0.80                # fraction of the window
+keep_recent_turns = 6
+tool_output_max_bytes = 30000
+
+[tools]
+enabled = ["read", "write", "edit", "glob", "grep", "shell", "todo"]
+
+[tools.shell]
+shell = "auto"                   # auto | bash | sh | pwsh | powershell | cmd
+timeout_secs = 120
+
+[permissions]
+default = "ask"                  # allow | ask | deny
+
+# Tools that only look are allowed. Everything else asks first.
+[[permissions.rules]]
+tool = "read"
+action = "allow"
+
+[[permissions.rules]]
+tool = "glob"
+action = "allow"
+
+[[permissions.rules]]
+tool = "grep"
+action = "allow"
+
+[[permissions.rules]]
+tool = "todo"
+action = "allow"
+
+[web]
+allow_private_addresses = false
+
+[web.search]
+provider = "none"                # none | fake | <one real adapter>
+api_key_env = ""

@@ -30,7 +30,7 @@ pub enum Action {
 }
 
 /// One `[[permissions.rules]]` entry.
-#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Rule {
     /// The tool the rule is about, by exact name.
@@ -40,17 +40,19 @@ pub struct Rule {
     /// Glob on the call's `path` input, relative to the workspace with `/`
     /// between parts. `*` stays within one folder and `**` crosses folders.
     /// A rule with `path` matches only calls that have a `path` input.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub path: Option<String>,
     /// Glob on the call's `command` input, where `*` matches anything. A rule
     /// with `command` matches only calls that have a `command` input.
     ///
     /// Beware that `git status*` also matches `git status; rm -rf .`: a
     /// pattern ending in `*` allows whatever a shell lets follow.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub command: Option<String>,
 }
 
 /// The `[permissions]` table of a profile.
-#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Permissions {
     /// What to do when no rule matches.
