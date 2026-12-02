@@ -8,3 +8,15 @@ edition = "2024"
 license = "MIT OR Apache-2.0"
 # Nothing is published: `tack` and `tack-core` are taken on crates.io (see DECISIONS.md).
 publish = false
+
+# One place for versions. Each crate lists the tokio features it needs.
+[workspace.dependencies]
+tack-core = { path = "crates/tack-core" }
+tack-providers = { path = "crates/tack-providers" }
+anyhow = "1.0.105"
+clap = { version = "4.6.10", features = ["derive"] }
+serde = { version = "1.0.229", features = ["derive"] }
+serde_json = "1.0.154"
+thiserror = "2.0.21"
+tokio = "1.54.1"
+toml = "1.2.3"
