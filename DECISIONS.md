@@ -752,6 +752,145 @@ does not use. One crossterm version cannot drift from the one ratatui was
 built for. Counting characters makes wide characters (CJK, emoji) overrun a
 line; noted in the code with the fix.
 
+## 2026-12-03: provider documentation read (Phase 7)
+
+Read on 2026-12-03, before writing the adapters.
+
+Anthropic:
+- Streaming, fetched directly: https://platform.claude.com/docs/en/build-with-claude/streaming
+  (event types, the tool-use and thinking stream examples, error events,
+  error recovery).
+- The API reference bundled with Claude Code (its `claude-api` skill, which
+  says its model table was cached on 2026-11-03): required headers, API
+  version `2026-10-21` and what it rejects, error codes and which are
+  retryable, and the rules for replaying thinking blocks ("preserved
+  thinking"). The pages it summarises are
+  https://platform.claude.com/docs/en/api/errors,
+  https://platform.claude.com/docs/en/api/migration-2026-10-21, and
+  https://platform.claude.com/docs/en/build-with-claude/preserved-thinking/prefix-checks.
+  Those three were read through that summary, not fetched.
+
+OpenAI:
+- The published API description, fetched directly:
+  https://github.com/openai/openai-openapi (`openapi.yaml`, branch `master`).
+  Schemas read: `CreateChatCompletionStreamResponse`,
+  `ChatCompletionStreamResponseDelta`, `ChatCompletionMessageToolCallChunk`,
+  `ChatCompletionStreamOptions`, and the request's token limit fields.
+
+**Both adapters are unverified against live APIs.** They are tested only
+against the mock server, with fixtures written from this documentation
+(`crates/tack-testkit/fixtures/providers/`).
+
+## 2026-12-03: retrying a failed model call (Phase 7)
+
+**Decision:** `ModelEvent::Error` now carries a `ProviderError`: a message,
+whether the failure is temporary, and how long the provider asked to wait.
+The loop retries a temporary failure up to 4 times, waiting what the provider
+asked or else 1, 2, 4, 8 seconds, never more than 60. It retries **only if no
+part of the reply had arrived**. Each retry is announced with a `Warning`
+event. A wait can be cancelled.
+
+**Reason:** once text has been shown, asking again would show a second answer
+after half of the first. Resuming a half-finished reply is possible on some
+models and is left for later. Temporary means: HTTP 408, 409, 429, and 500
+and above; a connection that could not be made or broke; a stream that ended
+before its closing event; and Anthropic's `overloaded_error`, `api_error`,
+`rate_limit_error`, and `timeout_error` events.
+
+## 2026-12-03: opaque blocks, and a conversation that is only added to (Phase 7)
+
+**Decision:** the conversation format gained a fourth kind of block,
+`ContentBlock::Opaque { provider, data }`, beside the three of section 4. It
+holds something a provider sent that only that provider understands and wants
+back unchanged. The Anthropic adapter uses it for `thinking` blocks (and any
+block type it does not know). Other providers skip such blocks.
+
+Because Anthropic ties a thinking block to everything before it in the
+request (the system prompt, the tools, the earlier messages) and rejects a
+replay in which any of that changed, three things follow:
+
+- The system prompt is built once per session and reused. The date in it is
+  the date the session started.
+- **The task list is no longer in the system prompt** (it was put there in
+  Phase 4). It reaches the model through the `todo` tool's own calls and
+  results, and when turns are compacted the current list is appended to the
+  summary, so it is still never lost.
+- Where tack does rewrite earlier messages, it first removes every opaque
+  block: at compaction, when the profile is switched, and when a session is
+  resumed. This is the recovery Anthropic documents for a rewritten history.
+
+**Reason:** without the fourth block type the adapter would have to drop
+thinking blocks, and current Claude models expect them back. An unchanged
+start of the conversation is also what lets a provider reuse its cache.
+
+## 2026-12-03: what the Anthropic adapter sends (Phase 7)
+
+**Decision:** `POST <base>/v1/messages` with `x-api-key`, `anthropic-version:
+2026-10-21`, and a body of `model`, `max_tokens`, `stream: true`, `system`,
+`messages`, `tools`, and a top-level `cache_control: {"type": "ephemeral"}`
+(prompt caching). Neighbouring messages of one role are joined, because the
+API wants the roles to alternate. Not sent: `temperature` and the other
+sampling settings (that API version rejects them), `thinking` and `effort`
+(each model's default applies), beta headers of any kind. Token counts
+include tokens read from and written to the cache.
+
+Stop reasons: `tool_use`, `max_tokens`, and `refusal` map to their own
+variants; everything else is an ordinary end of turn. A refusal ends the run
+with a message saying the model declined. Anthropic's server-side fallback
+to another model on a refusal is **not** enabled, because it needs a beta
+header that other models and endpoints may reject; it would be a profile
+setting if wanted.
+
+**Reason:** the smallest request that the documentation says every current
+model accepts. Prompt caching is included because an agent resends its whole
+conversation every turn, and without caching that costs several times more.
+
+## 2026-12-03: what the OpenAI-compatible adapter sends and tolerates (Phase 7)
+
+**Decision:** `POST <base>/chat/completions` with `Authorization: Bearer
+<key>` and a body of `model`, `messages`, `tools`, `max_completion_tokens`,
+`stream: true`, and `stream_options: {"include_usage": true}`. Tool results
+are separate messages with the role `tool`, placed before any user text. The
+adapter tolerates: a tool call with no id (one is made up), a stream that
+ends without `[DONE]` once a finish reason was given, and chunks or fields it
+does not know. `content_filter` maps to a refusal. If the profile's
+`model.api_key_env` is empty, no `Authorization` header is sent, and profile
+validation allows that for this provider only.
+
+**Reason:** `max_completion_tokens` is the field the current description
+documents (`max_tokens` is the older name). Local servers often need no key.
+
+## 2026-12-03: keeping API keys out of what tack writes and shows (Phase 7)
+
+**Decision:** the keys are the values of the environment variables a profile
+names (`model.api_key_env`, `web.search.api_key_env`). Two defences:
+
+1. Commands tack starts (the shell tool, custom tools, hooks) do not inherit
+   those variables.
+2. The key's value is replaced by `[redacted]` in every tool result (so
+   neither the model, the screen, nor the session file gets it), in every
+   line written to a session file, in error messages, and in warnings.
+
+Values shorter than 8 characters are not treated as keys. The model's own
+text is not searched, since the model is never given the key.
+
+**Reason:** section 5.7 asks that keys never reach transcripts or logs. A
+model can be told by a file it reads to print a variable, so withholding the
+variable matters as much as redacting. The test
+`crates/tack-cli/tests/keys.rs` runs the real binary and tries three ways to
+leak a key.
+
+## 2026-12-03: mock server and fixtures (Phase 7)
+
+**Decision:** the mock server now uses routes with the same method and path
+in order, one per request (to script "fail, then succeed"), and can close a
+connection part-way through a body. The provider fixtures are generated by
+`crates/tack-testkit/fixtures/providers/generate.py`, which needs Python only
+when the fixtures are changed.
+
+**Reason:** a generator keeps eighteen hand-escaped stream files consistent.
+The tests read the generated files, so building and testing need no Python.
+
 ## Dependency log
 
 Versions checked on crates.io on the date given.

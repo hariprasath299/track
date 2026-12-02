@@ -5,11 +5,10 @@ TOML profiles and shell-command hooks. A harness is everything around the
 model: the loop, the tools, the permission rules, the context management, and
 the prompts.
 
-**Status: under construction.** Everything except real model providers
-works, driven by a scripted fake model: the full-screen interface, the agent
-loop, the built-in tools including the web tools, permission rules, layered
-profiles, hooks, custom tools, workspace trust, saved sessions, context
-compaction, undo checkpoints, and metrics. See `PROJECT-STATE.md` for
+**Status: built, and unverified against real models.** Everything in the
+specification works when driven by a scripted fake model, and the two real
+provider adapters pass their tests against a local mock server. No part of
+tack has yet been run against a live model API. See `PROJECT-STATE.md` for
 progress and `MASTER-PROMPT.md` for the full specification.
 
 ## Build and try
@@ -31,10 +30,40 @@ approval, so it denies everything that needs it.
 Exit codes of `tack run`: 0 finished, 1 error, 2 stopped at the turn limit,
 3 cancelled.
 
+## Connecting a real model
+
+**Both adapters are unverified against live APIs.** They were written from
+the providers' documentation and have only ever talked to a local mock
+server. Expect to find differences the first time you use one.
+
+Put the settings in a profile (for example `.tack/profiles/default.toml`).
+The key itself never goes in a profile, only the name of the environment
+variable that holds it:
+
+```toml
+[model]
+provider = "anthropic"            # Claude models, Anthropic's Messages API
+model = "claude-opus-5-5"
+api_key_env = "ANTHROPIC_API_KEY"
+```
+
+```toml
+[model]
+provider = "openai-compatible"    # OpenAI, or any server speaking its Chat Completions API
+model = "<model name>"
+base_url = "http://localhost:11434/v1"   # leave out for OpenAI itself
+api_key_env = ""                  # a local server may need no key
+```
+
+tack keeps the key out of the commands it runs, out of what the model is
+shown, and out of session files, logs, and error messages. A model call that
+fails for a temporary reason (rate limit, overload, a dropped connection) is
+retried a few times, unless part of the reply had already arrived.
+
 ## The full-screen interface
 
-`tack` with no subcommand starts it (add `--script <FILE>` until real
-providers exist, and `--resume` to continue the folder's latest session).
+`tack` with no subcommand starts it (add `--script <FILE>` to use the
+scripted model, and `--resume` to continue the folder's latest session).
 
 ```
 /help              list the commands        /profile [name]   list or switch profiles

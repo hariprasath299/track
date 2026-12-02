@@ -1,6 +1,6 @@
 # tack: project state
 
-Last updated: 2026-12-03 by session 1 (Phase 7 in progress)
+Last updated: 2026-12-03 by session 1 (Phase 7 built locally, waiting on CI)
 
 ## Current phase
 Phase 7: real provider adapters against the mock server
@@ -18,20 +18,19 @@ Phase 7: real provider adapters against the mock server
 - [ ] Phase 9: live API check (optional, only when the owner asks)
 
 ## In progress
-Phase 7 is under way.
+Phase 7 is done locally on Windows. Its gate is waiting on CI. Next concrete
+step: push and check the CI run (poll the API no more than once a minute).
+When green, tick Phase 7 and start Phase 8: the README, `docs/PROFILES.md`,
+`docs/HOOKS.md`, `docs/ARCHITECTURE.md`, `docs/CODE-TOUR.md`, a review of
+every `unwrap` and user-visible error message, and the release build.
 
-Done (committed, tests pass locally on Windows):
-- Core: retry with backoff for temporary provider errors, opaque provider
-  blocks kept in the conversation, the system prompt fixed per session,
-  API keys kept out of commands, tool results, session files and errors.
-- Scenario 32.
-
-Next concrete step: the mock server needs to serve event streams and cut one
-off part-way. Then `tack-providers`: a server-sent-events parser, the
-Anthropic adapter, the OpenAI-compatible adapter, and fixtures for the nine
-cases of section 5.13 for each. Then the key test and wiring the providers
-into `tack-cli`. Documentation already read is listed at the end of
-DECISIONS.md once the adapters are written.
+Phase 7 items:
+- [x] Anthropic adapter and OpenAI-compatible adapter (`tack-providers`)
+- [x] Retry with backoff in the core, and scenario 32
+- [x] Key handling: read from the named environment variable, withheld from commands, redacted from results, session files, and errors
+- [x] The nine adapter cases of section 5.13 for both adapters (`crates/tack-testkit/tests/provider_adapters.rs`), plus four more
+- [x] The key test (`crates/tack-cli/tests/keys.rs`)
+- [ ] CI green on Windows and Linux for these commits
 
 ## Scenario status
 Passing (Windows and Linux, CI): 1 to 31, 33 to 40
@@ -46,16 +45,17 @@ Scenarios 11 and 34 each have a Unix file and a Windows file. One extra file,
 - No skipped or ignored tests. Scenarios 11 and 34 have one file per platform (see DECISIONS.md), so each platform runs its own variant and prints `skip` for the other.
 - **Open question for the owner:** an untrusted project's profile can still loosen permissions (for example `default = "allow"`). Section 5.2 only covers hooks and custom tools. See "a gap in the trust model" in DECISIONS.md.
 - **The loop that drives a real terminal has never been run by a test** (`tack_tui::app::run`: raw mode, the key-reading thread, resizing). Everything it calls is tested without a terminal. Nobody has yet looked at the interface in a real terminal: the owner should try `tack --script crates/tack-cli/tests/fixtures/hello.toml` in a folder holding `notes.txt`.
-- `tack run` has only the scripted provider (real providers arrive in Phase 7). A profile naming a real provider is accepted by `config validate` but `tack run` refuses it.
+- **Unverified against live APIs:** the Anthropic adapter and the OpenAI-compatible adapter. They follow the documentation listed in DECISIONS.md and are tested only against the mock server with fixtures written from that documentation. Likeliest places to be wrong: how Claude models react when thinking blocks are removed after compaction; whether every endpoint accepts the top-level `cache_control`; what local "compatible" servers really send.
+- A model call that fails after part of the reply has arrived is not retried and ends the run.
+- A refusal by the model ends the run with a message. Anthropic's server-side fallback to another model is not enabled.
 - **Unverified against a live API:** the Tavily search adapter. It follows Tavily's documentation and is tested only against the mock server.
 - `web_fetch` has never fetched a real page from the internet in a test: its tests use the mock server on the loopback address, with `allow_private_addresses` on. The address checks themselves are tested with it off.
 - Building on Linux needs OpenSSL's development files (see "TLS for the HTTP client" in DECISIONS.md).
 - The interface wraps text by counting characters, so wide characters (CJK, emoji) can overrun a line.
 - A message typed while the agent is working is refused, not queued.
 - Undo checkpoints and approvals "for this session" are kept in memory and are not restored when a session is resumed.
-- Nothing checks yet that API keys stay out of transcripts and logs. No key is read anywhere until Phase 7, which has that test in its gate.
+- Key redaction replaces exact matches of the key's value. A key that a command prints in another form (reversed, base64) is not caught; commands do not get the key variables in the first place.
 - Dates and times (system prompt, session ids, `sessions list`) are in UTC.
-- Provider errors are never retried (Phase 7).
 - Ctrl+C in `tack run` is wired to cancellation but has no automated test. Cancellation itself is covered by scenario 34 and a unit test.
 - Killing a process tree on Windows misses a grandchild whose parent has already exited (limit of `taskkill /T`, noted in `process.rs`).
 - Shell output from Windows PowerShell 5 that is not UTF-8 is shown with replacement characters.
