@@ -1,0 +1,50 @@
+name = "Extra: an untrusted project's permission rules can tighten but not loosen"
+prompt = "Write a file and read two."
+
+# Not one of the forty numbered scenarios. It covers the rule added after
+# v0.1.0: a project that has not been trusted cannot make tack more
+# permissive, only stricter.
+#
+# There is no `trust_project` flag here: this is a project someone has just
+# cloned. Its profile tries to allow everything, and it denies one folder.
+
+[profile.permissions]
+default = "allow"
+
+[[profile.permissions.rules]]
+tool = "read"
+path = "secrets/**"
+action = "deny"
+
+[[files]]
+path = "notes.txt"
+content = "hello\n"
+
+[[files]]
+path = "secrets/key.txt"
+content = "hunter2\n"
+
+[[script]]
+tool_calls = [
+    { name = "write", input = { path = "planted.txt", content = "x" } },
+    { name = "read", input = { path = "secrets/key.txt" } },
+    { name = "read", input = { path = "notes.txt" } },
+]
+
+# "Allow everything" had no effect: writing still needs approval, which
+# nobody here gives. The project's "deny" did take effect. And reading
+# elsewhere is allowed, as the user's own rules say.
+[[script]]
+text = "I could only read the notes."
+expect_request_contains = [
+    "[tool_result error]\nPermission denied: this call to `write` needed the user's approval",
+    "[tool_result error]\nPermission denied: a rule in the profile forbids this call to `read`.",
+    "[tool_result]\n     1\thello\n",
+]
+expect_request_excludes = ["hunter2"]
+
+[expect]
+outcome = "finished"
+exit_code = 0
+project_trusted = false
+absent = ["planted.txt"]

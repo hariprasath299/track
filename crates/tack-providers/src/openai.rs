@@ -69,6 +69,8 @@ impl Provider for OpenAiProvider {
             }
             Call {
                 provider: "The model server",
+                slug: "openai",
+                secret: self.api_key.clone(),
                 url: format!("{}/chat/completions", self.base_url),
                 headers,
                 body: request_body(&request),

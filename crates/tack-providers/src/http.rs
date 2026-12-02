@@ -4,7 +4,18 @@
 //! Each adapter supplies only what differs: the request it builds, and a
 //! [`Translate`] that turns that provider's stream events into the core's
 //! [`ModelEvent`]s.
+//!
+//! # Recording what a provider really sends
+//!
+//! The adapters were written from documentation. To find out what a real
+//! service sends, set the environment variable `TACK_RECORD_STREAMS` to a
+//! folder. Every response body is then also saved there, one file per
+//! request, with the API key replaced by `[redacted]`. Those files can
+//! replace the fixtures in `tack-testkit/fixtures/providers/`. Nothing is
+//! recorded unless the variable is set.
 
+use std::path::PathBuf;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Duration;
 
 use reqwest::header::{HeaderMap, RETRY_AFTER};
@@ -18,6 +29,9 @@ use crate::sse::{SseEvent, SseParser};
 
 /// How long to wait for a connection.
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(30);
+/// The environment variable that turns on recording of response bodies.
+const RECORD_VARIABLE: &str = "TACK_RECORD_STREAMS";
+
 /// How long a stream may stay silent before it is given up. Providers send
 /// keep-alive events, so a silence this long means the connection is dead.
 const SILENCE_TIMEOUT: Duration = Duration::from_secs(300);
@@ -36,6 +50,10 @@ pub(crate) trait Translate: Send {
 pub(crate) struct Call {
     /// The provider's name, for error messages.
     pub provider: &'static str,
+    /// A short name for files recorded from this provider.
+    pub slug: &'static str,
+    /// The API key, so that it can be removed from anything recorded.
+    pub secret: String,
     /// Where to send it.
     pub url: String,
     /// The headers, including the one that carries the key.
@@ -62,6 +80,7 @@ pub(crate) async fn stream(
 ) {
     let provider = call.provider;
     let fail = |error: ProviderError| ModelEvent::Error(error);
+    let mut recording = Recording::start(call.slug, call.secret);
 
     let response = client
         .post(&call.url)
@@ -87,6 +106,8 @@ pub(crate) async fn stream(
     if !status.is_success() {
         let retry_after = retry_after(response.headers());
         let body = response.text().await.unwrap_or_default();
+        recording.status = Some(status.as_u16());
+        recording.push(body.as_bytes());
         let error = error_for_status(provider, status, retry_after, &body);
         let _ = sender.send(fail(error)).await;
         return;
@@ -98,6 +119,7 @@ pub(crate) async fn stream(
         // can come: the server finished, or the connection broke.
         let (events, closed): (Vec<ModelEvent>, bool) = match response.chunk().await {
             Ok(Some(bytes)) => {
+                recording.push(&bytes);
                 let complete = parser.push(&bytes);
                 let events = complete
                     .into_iter()
@@ -124,6 +146,61 @@ pub(crate) async fn stream(
         if closed {
             return;
         }
+    }
+}
+
+/// A response body being saved for later study. It is written when the
+/// request is over, however it ended. If recording is off, this does nothing.
+struct Recording {
+    /// The folder to write into. `None` when recording is off.
+    folder: Option<PathBuf>,
+    slug: &'static str,
+    /// The HTTP status, for an answer that was not a success.
+    status: Option<u16>,
+    secret: String,
+    bytes: Vec<u8>,
+}
+
+impl Recording {
+    fn start(slug: &'static str, secret: String) -> Self {
+        Self {
+            folder: std::env::var_os(RECORD_VARIABLE).map(PathBuf::from),
+            slug,
+            status: None,
+            secret,
+            bytes: Vec::new(),
+        }
+    }
+
+    fn push(&mut self, bytes: &[u8]) {
+        if self.folder.is_some() {
+            self.bytes.extend_from_slice(bytes);
+        }
+    }
+}
+
+impl Drop for Recording {
+    fn drop(&mut self) {
+        /// Numbers the recordings of one process, so their names differ.
+        static COUNTER: AtomicUsize = AtomicUsize::new(1);
+
+        let Some(folder) = &self.folder else {
+            return;
+        };
+        let mut text = String::from_utf8_lossy(&self.bytes).into_owned();
+        if !self.secret.is_empty() {
+            text = text.replace(&self.secret, "[redacted]");
+        }
+        let number = COUNTER.fetch_add(1, Ordering::SeqCst);
+        let time = tack_core::time::compact(tack_core::time::now());
+        let name = match self.status {
+            Some(status) => format!("{}-{time}-{number}-status-{status}.txt", self.slug),
+            None => format!("{}-{time}-{number}.sse", self.slug),
+        };
+        // Recording is a convenience for whoever asked for it. If the folder
+        // cannot be written, the model call must not fail because of that.
+        let _ = std::fs::create_dir_all(folder);
+        let _ = std::fs::write(folder.join(name), text);
     }
 }
 

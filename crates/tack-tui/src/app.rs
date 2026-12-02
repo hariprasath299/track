@@ -170,8 +170,9 @@ impl App {
         };
         if !trusted {
             self.notice(
-                "The project's hooks and custom tools were not loaded. You will be asked again \
-                 next time."
+                "Not trusted: the project's hooks and custom tools are not loaded, and its \
+                 permission rules only apply where they are stricter than yours. You will be \
+                 asked again next time."
                     .to_string(),
             );
             return;
@@ -201,8 +202,8 @@ impl App {
             && !commands.trusted
         {
             self.notice(
-                "This project's hooks and custom tools are not loaded, because the project is \
-                 not trusted."
+                "This project is not trusted: its hooks and custom tools are not loaded, and \
+                 its permission rules only apply where they are stricter than yours."
                     .to_string(),
             );
         }

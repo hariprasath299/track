@@ -1769,7 +1769,7 @@ dependencies = [
 
 [[package]]
 name = "tack-cli"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "anyhow",
  "clap",
@@ -1786,7 +1786,7 @@ dependencies = [
 
 [[package]]
 name = "tack-core"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "globset",
  "html2text",
@@ -1804,7 +1804,7 @@ dependencies = [
 
 [[package]]
 name = "tack-providers"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "reqwest",
  "serde",
@@ -1817,7 +1817,7 @@ dependencies = [
 
 [[package]]
 name = "tack-testkit"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "serde",
  "serde_json",
@@ -1831,7 +1831,7 @@ dependencies = [
 
 [[package]]
 name = "tack-tui"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "ratatui",
  "regex",
@@ -1841,6 +1841,7 @@ dependencies = [
  "tempfile",
  "tokio",
  "toml",
+ "unicode-width",
 ]
 
 [[package]]

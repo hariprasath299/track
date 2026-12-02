@@ -108,7 +108,8 @@ fn the_readme_quickstart_works_as_described() {
     assert!(log.contains("[tool] write was denied"), "{log}");
     assert!(!sandbox.project.path().join("summary.txt").exists());
 
-    // Step 3: `tack init`, one more rule, and the write goes through.
+    // Step 3: `tack init`, one more rule, and the write goes through, once
+    // the project is trusted. Without that, the rule changes nothing.
     assert_eq!(sandbox.tack(&["init"]).status.code(), Some(0));
     let profile = sandbox
         .project
@@ -120,6 +121,17 @@ fn the_readme_quickstart_works_as_described() {
     text.push_str("\n[[permissions.rules]]\ntool = \"write\"\naction = \"allow\"\n");
     std::fs::write(&profile, text).unwrap();
     let output = sandbox.tack(&["run", "Summarise my notes", "--script", &script]);
+    assert!(stderr(&output).contains("permission rule: allow `write`"));
+    assert!(!sandbox.project.path().join("summary.txt").exists());
+
+    let trusting = [
+        "run",
+        "Summarise my notes",
+        "--script",
+        &script,
+        "--trust-project",
+    ];
+    let output = sandbox.tack(&trusting);
     assert_eq!(output.status.code(), Some(0), "{}", stderr(&output));
     assert!(sandbox.project.path().join("summary.txt").exists());
 }
@@ -149,7 +161,7 @@ fn project_hooks_load_only_with_the_trust_flag() {
     let output = sandbox.tack(&["run", "hello", "--script", &script]);
     let message = stderr(&output);
     assert_eq!(output.status.code(), Some(0), "{message}");
-    assert!(message.contains("The project is not trusted"), "{message}");
+    assert!(message.contains("the project is not trusted"), "{message}");
     assert!(
         message
             .contains("pre_tool hook (for tools matching `read`): no-such-program-for-tack-tests"),
@@ -159,7 +171,7 @@ fn project_hooks_load_only_with_the_trust_flag() {
 
     let output = sandbox.tack(&["run", "hello", "--script", &script, "--trust-project"]);
     let message = stderr(&output);
-    assert!(!message.contains("The project is not trusted"), "{message}");
+    assert!(!message.contains("the project is not trusted"), "{message}");
     assert!(
         message.contains("[hook] `no-such-program-for-tack-tests` failed"),
         "{message}"

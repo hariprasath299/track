@@ -20,6 +20,13 @@ fn init_writes_a_valid_starter_and_refuses_to_overwrite() {
     let output = sandbox.tack(&["config", "validate"]);
     assert_eq!(output.status.code(), Some(0), "{}", stderr(&output));
     assert_eq!(stdout(&output), "The profile `default` is valid.\n");
+    // Its permission rules repeat the built-in ones, so the project does not
+    // need trusting for them.
+    assert!(
+        !stderr(&output).contains("not trusted"),
+        "{}",
+        stderr(&output)
+    );
 
     let output = sandbox.tack(&["init"]);
     assert_eq!(output.status.code(), Some(1));

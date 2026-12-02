@@ -108,10 +108,19 @@ pub struct Harness {
 }
 
 impl Harness {
-    /// Starts the interface. `script` is the scripted model's replies, as
-    /// TOML. `project_profile` is the content of the project's `default`
-    /// profile, or empty for none.
+    /// Starts the interface in a project the user has trusted. `script` is
+    /// the scripted model's replies, as TOML. `project_profile` is the
+    /// content of the project's `default` profile, or empty for none.
     pub async fn new(script: &str, project_profile: &str) -> Self {
+        Self::start(script, project_profile, Trust::Project).await
+    }
+
+    /// The same, in a project the user has not trusted yet.
+    pub async fn untrusted(script: &str, project_profile: &str) -> Self {
+        Self::start(script, project_profile, Trust::StoredOnly).await
+    }
+
+    async fn start(script: &str, project_profile: &str, trust: Trust) -> Self {
         let keep = tempfile::tempdir().unwrap();
         let project = keep.path().join("project");
         let data = keep.path().join("data");
@@ -130,7 +139,7 @@ impl Harness {
             workspace: project.clone(),
         };
         let flags = Flags::default();
-        let loaded = profile::load("default", &sources, &flags, Trust::StoredOnly).unwrap();
+        let loaded = profile::load("default", &sources, &flags, trust).unwrap();
         let untrusted = loaded.project_commands.filter(|commands| !commands.trusted);
 
         let sessions = Store::new(&data);

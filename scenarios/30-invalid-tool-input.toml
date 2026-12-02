@@ -1,6 +1,11 @@
 name = "Tool input that fails schema validation becomes an error result and the run continues"
 prompt = "Echo the number five."
 
+# The profile below loosens the permission rules, which a project may only
+# do once it is trusted.
+[flags]
+trust_project = true
+
 [profile.permissions]
 default = "allow"
 

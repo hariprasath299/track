@@ -3,6 +3,11 @@ prompt = "Run the slow command."
 platform = "unix"
 cancel_after_ms = 1000
 
+# The profile below loosens the permission rules, which a project may only
+# do once it is trusted.
+[flags]
+trust_project = true
+
 [profile.permissions]
 default = "allow"
 

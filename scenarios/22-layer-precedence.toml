@@ -26,6 +26,7 @@ keep_recent_turns = 4
 default = "allow"
 
 [flags]
+trust_project = true
 max_turns = 1
 
 # The flag's limit of one turn is what actually stops the run.

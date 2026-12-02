@@ -1,6 +1,11 @@
 name = "A request for an unknown tool becomes an error result and the run continues"
 prompt = "Teleport me."
 
+# The profile below loosens the permission rules, which a project may only
+# do once it is trusted.
+[flags]
+trust_project = true
+
 [profile.permissions]
 default = "allow"
 

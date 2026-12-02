@@ -1,5 +1,24 @@
 # tack release notes
 
+## v0.1.1 (2026-12-03)
+
+A security fix and two improvements. **Live API behaviour is still
+unverified.**
+
+- **Security: an untrusted project can no longer loosen the permission
+  rules.** Before, a repository holding `[permissions] default = "allow"` in
+  its `.tack/` folder made tack run whatever the model asked for without
+  asking you. Now a project's permission rules need your trust, like its
+  hooks and custom tools. Until you give it, they can only make decisions
+  stricter. If you have added rules to a project's own profile, the
+  interface will ask you once to trust the project, and `tack run` needs
+  `--trust-project`.
+- The interface measures text in terminal columns, so Chinese, Japanese, and
+  Korean text and emoji wrap correctly.
+- `TACK_RECORD_STREAMS=<folder>` saves what a model provider really sends,
+  with the key removed. `docs/LIVE-CHECK.md` is the procedure for the first
+  run against a real model. That run has not been done: it needs an API key.
+
 ## v0.1.0 (2026-12-03)
 
 The first release. **The build is complete, and live API behaviour is

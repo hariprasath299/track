@@ -150,10 +150,12 @@ Hooks (`hooks.rs`) are commands run at four points. A hook gets JSON on
 standard input and answers with its exit code. The loop and the pipeline
 decide what an answer means at each point.
 
-A project's hooks and custom tools are commands from a repository the user
-may have just cloned. `profile/trust.rs` keeps a record of which projects,
-with exactly which commands, the user has agreed to. Until then they are
-left out of the loaded profile.
+A project's hooks, custom tools, and permission rules come from a repository
+the user may have just cloned. `profile/trust.rs` keeps a record of which
+projects, with exactly which definitions, the user has agreed to. Until
+then the hooks and custom tools are left out of the loaded profile, and the
+permission rules are kept apart (`Profile::project_restrictions`) and can
+only make a decision stricter.
 
 ## Sessions, context, and undo
 

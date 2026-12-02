@@ -3,6 +3,11 @@ prompt = "Fetch some internal pages."
 
 # Permission rules allow the tool. The address check is separate, and the
 # profile does not set `web.allow_private_addresses`.
+# The profile below loosens the permission rules, which a project may only
+# do once it is trusted.
+[flags]
+trust_project = true
+
 [profile.permissions]
 default = "allow"
 

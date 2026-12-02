@@ -73,6 +73,12 @@ impl Agent {
         // "for this session" turns `ask` into `allow`.
         let permissions = &self.profile.permissions;
         let mut decision = permissions.decide(name, &call.input, &self.context.workspace);
+        // Rules from a project the user has not trusted can make the
+        // decision stricter, and never looser.
+        if let Some(restrictions) = &self.profile.project_restrictions {
+            let theirs = restrictions.decide(name, &call.input, &self.context.workspace);
+            decision = decision.max(theirs);
+        }
         let grant = session_key(name, &call.input);
         if decision == Action::Ask && self.session_grants.contains(&grant) {
             decision = Action::Allow;

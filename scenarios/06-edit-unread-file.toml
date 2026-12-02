@@ -1,6 +1,11 @@
 name = "Edit of a file not read in this session is rejected"
 prompt = "Rename the title."
 
+# The profile below loosens the permission rules, which a project may only
+# do once it is trusted.
+[flags]
+trust_project = true
+
 [profile.permissions]
 default = "allow"
 

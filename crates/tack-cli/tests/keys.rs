@@ -7,7 +7,8 @@
 //! 1. the model reads a `.env` file that holds the key, so the key is in a
 //!    tool result;
 //! 2. the model asks the shell to print the environment variable itself;
-//! 3. the server then answers with an error that quotes the key back.
+//! 3. the server then answers with an error that quotes the key back;
+//! 4. recording of response bodies is switched on, so that answer is saved.
 
 mod common;
 
@@ -64,6 +65,8 @@ async fn an_api_key_never_reaches_a_transcript_a_log_or_an_error_message() {
     .unwrap();
 
     let sandbox = Sandbox::new();
+    let recordings = sandbox.data.path().join("recorded");
+    let recordings_text = recordings.to_string_lossy().into_owned();
     sandbox.write(".env", &format!("API_KEY={KEY}\n"));
     sandbox.write(
         ".tack/profiles/default.toml",
@@ -77,8 +80,16 @@ async fn an_api_key_never_reaches_a_transcript_a_log_or_an_error_message() {
     // the mock server keeps answering.
     let output = tokio::task::spawn_blocking(move || {
         let output = sandbox.tack_with_env(
-            &["run", "Show me the key", "--output", "stream-json"],
-            &[(VARIABLE, KEY)],
+            // Trusted, so that the project's "allow everything" is in
+            // force and the shell command really runs.
+            &[
+                "run",
+                "Show me the key",
+                "--output",
+                "stream-json",
+                "--trust-project",
+            ],
+            &[(VARIABLE, KEY), ("TACK_RECORD_STREAMS", &recordings_text)],
         );
         (output, sandbox)
     })
@@ -124,6 +135,22 @@ async fn an_api_key_never_reaches_a_transcript_a_log_or_an_error_message() {
     for (path, content) in &files {
         assert!(!content.contains(KEY), "the key is in {path}");
     }
+    // Both response bodies were recorded: the stream, and the refusal that
+    // quoted the key, with the key taken out.
+    let recorded: Vec<&(String, String)> = files
+        .iter()
+        .filter(|(path, _)| path.contains("recorded"))
+        .collect();
+    assert_eq!(recorded.len(), 2, "{recorded:?}");
+    assert!(
+        recorded
+            .iter()
+            .any(|(path, content)| { path.ends_with(".sse") && content.contains("message_start") })
+    );
+    assert!(recorded.iter().any(|(path, content)| {
+        path.ends_with("status-401.txt") && content.contains("invalid x-api-key: [redacted]")
+    }));
+
     let transcript: String = files
         .iter()
         .filter(|(path, _)| path.contains("sessions"))

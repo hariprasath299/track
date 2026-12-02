@@ -1,6 +1,11 @@
 name = "`web_search` returns results from the fake provider"
 prompt = "Search for rust coding agents."
 
+# The profile below loosens the permission rules, which a project may only
+# do once it is trusted.
+[flags]
+trust_project = true
+
 [profile.permissions]
 default = "allow"
 

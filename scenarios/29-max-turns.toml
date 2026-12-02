@@ -1,6 +1,11 @@
 name = "max_turns stops the run with the right outcome and exit code"
 prompt = "Keep echoing."
 
+# The profile below loosens the permission rules, which a project may only
+# do once it is trusted.
+[flags]
+trust_project = true
+
 [profile.loop]
 max_turns = 2
 

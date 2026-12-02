@@ -74,6 +74,8 @@ impl Provider for AnthropicProvider {
             headers.insert("x-api-key", key);
             Call {
                 provider: "Anthropic",
+                slug: PROVIDER,
+                secret: self.api_key.clone(),
                 url: format!("{}/v1/messages", self.base_url),
                 headers,
                 body: request_body(&request),

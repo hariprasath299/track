@@ -1,9 +1,10 @@
 # tack: project state
 
-Last updated: 2026-12-03 by session 1 (Phase 8 gate passed: the build is complete, tagged v0.1.0)
+Last updated: 2026-12-03 by session 1 (v0.1.1: trust fix and two improvements, waiting on CI)
 
 ## Current phase
-Complete. Phases 0 to 8 are done and `v0.1.0` is tagged.
+Complete. Phases 0 to 8 are done. `v0.1.0` is tagged, and `v0.1.1` follows it
+(see RELEASE-NOTES.md).
 
 Phase 9 (the live API check) is optional and has NOT been started. Do not
 start it unless the owner asks.
@@ -21,24 +22,30 @@ start it unless the owner asks.
 - [ ] Phase 9: live API check (optional, only when the owner asks)
 
 ## In progress
-Nothing. The build is complete as section 8 of MASTER-PROMPT.md defines it:
-the agent works end to end with scripted model responses. It has not been
-proven with a real model.
+v0.1.1 is done locally on Windows and is waiting on CI. Next concrete step:
+push, check the CI run, then tag `v0.1.1` (with `git tag --cleanup=verbatim`,
+so the headings of the release notes survive) and push the tag.
 
-If work continues, the candidates are, in the order a user would hit them:
-1. The owner tries the interface in a real terminal (the README quickstart).
-   That loop has never run under a test.
-2. Phase 9, when the owner asks: a live API check with a low-cost model,
-   replacing the documentation-based fixtures with recorded streams.
-3. The owner's decision on the trust question under "Known gaps".
+After v0.1.0 the owner asked for every fix worth making, and then the next
+step. Done:
+- [x] An untrusted project can no longer loosen permissions (DECISIONS.md)
+- [x] The interface measures text in terminal columns
+- [x] Recording of provider response bodies, and `docs/LIVE-CHECK.md`
+- [ ] CI green, tag `v0.1.1`
+
+The next step after that is Phase 9, the live API check. **It is blocked**:
+it needs an API key, and none is set on this machine (checked 2026-12-03:
+no Anthropic, OpenAI, or other model key in the environment, and no local
+model server installed). Everything that can be prepared without a key is
+in `docs/LIVE-CHECK.md`. When a key is set, start there.
 
 ## Scenario status
 Passing (Windows and Linux, CI): 1 to 40
 Failing: none
 Not yet written: none
 
-Scenarios 11 and 34 each have a Unix file and a Windows file. One extra file,
-`x1-...`, is not one of the forty (see DECISIONS.md).
+Scenarios 11 and 34 each have a Unix file and a Windows file. Two extra
+files, `x1-...` and `x2-...`, are not among the forty (see DECISIONS.md).
 
 ## Known gaps
 
@@ -51,9 +58,6 @@ Scenarios 11 and 34 each have a Unix file and a Windows file. One extra file,
 - The example hooks written by `tack init` and shown in `docs/HOOKS.md` are Python scripts. They were run by hand with sample input on 2026-12-03, and no automated test runs them. The hook protocol itself is tested with the helper program.
 - Ctrl+C in `tack run` is wired to cancellation but has no automated test. Cancellation itself is covered by scenario 34 and a unit test.
 
-### Open question for the owner
-- An untrusted project's profile can still loosen permissions (for example `default = "allow"`). Section 5.2 only puts hooks and custom tools behind trust. See "a gap in the trust model" in DECISIONS.md. The README and `docs/PROFILES.md` warn about it.
-
 ### Limits of what was built
 - A model call that fails after part of the reply has arrived is not retried and ends the run.
 - A refusal by the model ends the run with a message. Anthropic's server-side fallback to another model is not enabled.
@@ -61,7 +65,8 @@ Scenarios 11 and 34 each have a Unix file and a Windows file. One extra file,
 - Not restored when a session is resumed: undo checkpoints, approvals given "for this session", and the record of which files the model has read (it must read a file again before editing it).
 - `--trust-project` trusts for one run and records nothing. Only the full-screen interface's trust dialog records trust.
 - A message typed in the interface while the agent is working is refused, not queued.
-- The interface wraps text by counting characters, so wide characters (CJK, emoji) can overrun a line. Ctrl+O opens or closes all tool cards at once, not one.
+- Ctrl+O opens or closes all tool cards at once, not one.
+- A permission rule the user adds to their own project's profile waits for trust like any other project rule: one answer in the interface, or `--trust-project` with `tack run`.
 - Permission rules: a `command` pattern ending in `*` also matches whatever a shell lets follow (`git status*` matches `git status; rm -rf .`), and a `path` rule covers only the tool it names. Both are documented.
 - File tools check a path and then use it. A symlink swapped in between is not caught (noted in `workspace.rs`). The shell tool is not confined at all, by design.
 - Key redaction replaces exact matches of the key's value. A key printed in another form (reversed, base64) is not caught; commands tack starts do not get the key variables in the first place.
@@ -74,12 +79,13 @@ Scenarios 11 and 34 each have a Unix file and a Windows file. One extra file,
 
 ### Tests
 - No test is skipped or marked `#[ignore]`. Scenarios 11 and 34 have one file per platform (see DECISIONS.md), so each platform runs its own variant and prints `skip` for the other.
-- One scenario file, `x1-...`, is not one of the forty.
+- Two scenario files, `x1-...` and `x2-...`, are not among the forty.
 
 ### Working on this repository
 - CI status is read through the public GitHub REST API because the `gh` CLI is not installed locally. Unauthenticated, that API allows 60 requests an hour, so poll it no more than once a minute.
 - The Linux code paths cannot be linted from Windows since Phase 5, because the OpenSSL bindings cannot be built for Linux there. They are checked only by CI.
-- No GitHub release object exists for `v0.1.0`, only the tag. Creating one needs an authenticated client.
+- No GitHub release objects exist, only the tags. Creating one needs an authenticated client.
+- The message of the `v0.1.0` tag lost its two heading lines, which git removed as comments. The text is whole in RELEASE-NOTES.md.
 
 ## Last gate result
 Phase 8, 2026-12-03. Passed. This is the final gate.

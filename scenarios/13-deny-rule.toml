@@ -1,6 +1,11 @@
 name = "A deny rule blocks a tool and the model is told"
 prompt = "Create forbidden.txt."
 
+# The profile below loosens the permission rules, which a project may only
+# do once it is trusted.
+[flags]
+trust_project = true
+
 [profile.permissions]
 default = "allow"
 

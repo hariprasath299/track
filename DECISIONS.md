@@ -927,6 +927,56 @@ taken there).
 **Reason:** section 6 asks for the tag and for release notes saying that the
 build is complete and that live API behaviour is unverified.
 
+## 2026-12-03: an untrusted project cannot loosen permissions (v0.1.1)
+
+**Decision:** this closes the question recorded under "a gap in the trust
+model" (Phase 3). The owner asked for the fix. A project profile's
+`[permissions]` table now needs trust, like its hooks and custom tools. It is
+shown in the trust prompt, and it is part of what the trust hash covers.
+While the project is not trusted, the rules in force are those of the other
+layers (built-in and user), and the project's own rules are kept beside them
+in `Profile::project_restrictions`. Every decision is the stricter of the
+two. So an untrusted project can add a `deny`, and cannot turn an `ask` into
+an `allow`.
+
+This goes beyond section 5.2 of the master prompt, which names only hooks
+and custom tools.
+
+**Reason:** before this, a cloned repository holding `[permissions] default
+= "allow"` made tack run whatever shell command the model asked for, and the
+model reads that same repository's files. "Stricter only" rather than
+"ignored" lets a project still protect its own files from the agent.
+
+A project whose rules leave the merged `[permissions]` table exactly as it
+was (the file `tack init` writes repeats the built-in rules) asks for
+nothing, and is not shown or asked about.
+
+**Cost:** a rule a user adds to their own project's profile also waits for
+trust: one answer in the interface, or `--trust-project` with `tack run`.
+Twenty-six scenarios whose inline profile loosens permissions gained `[flags]
+trust_project = true`; what each proves is unchanged. The extra scenario
+`x2-untrusted-project-permissions.toml` covers the new rule.
+
+## 2026-12-03: text is measured in terminal columns (v0.1.1)
+
+**Decision:** the interface wraps text, places the cursor, and fits the
+status bar by display width, using the `unicode-width` crate.
+
+**Reason:** it counted characters, so Chinese, Japanese, and Korean text and
+most emoji, which take two columns each, overran their lines. The crate was
+already in the build as a dependency of `ratatui`.
+
+## 2026-12-03: recording response bodies, for the live check (v0.1.1)
+
+**Decision:** if the environment variable `TACK_RECORD_STREAMS` names a
+folder, each provider adapter also saves every response body there, with the
+API key replaced by `[redacted]`. Nothing is recorded otherwise.
+`docs/LIVE-CHECK.md` is the procedure for Phase 9.
+
+**Reason:** Phase 9 asks for real response streams to replace the fixtures
+written from documentation. Phase 9 itself was not run: it needs an API key,
+and none is set on the machine tack was built on.
+
 ## Dependency log
 
 Versions checked on crates.io on the date given.
@@ -949,3 +999,4 @@ Versions checked on crates.io on the date given.
 | 2026-12-03 | `reqwest` (feature `native-tls`, no defaults) | 0.13.5 | `tack-core` | HTTP for the web tools (in the section 4 stack) |
 | 2026-12-03 | `html2text` | 0.17.4 | `tack-core` | Turns fetched HTML into readable text. **Not in the stack**: parsing real-world HTML is subtle |
 | 2026-12-03 | `ratatui` (feature `crossterm`, no defaults) | 0.30.2 | `tack-tui` | The terminal interface (in the section 4 stack). Brings crossterm 0.29 |
+| 2026-12-03 | `unicode-width` | 0.2.3 | `tack-tui` | Display width of text. **Not in the stack**: already a dependency of `ratatui` |

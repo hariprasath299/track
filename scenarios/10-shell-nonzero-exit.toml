@@ -1,6 +1,11 @@
 name = "Non-zero exit code is reported to the model"
 prompt = "Run the failing command."
 
+# The profile below loosens the permission rules, which a project may only
+# do once it is trusted.
+[flags]
+trust_project = true
+
 [profile.permissions]
 default = "allow"
 

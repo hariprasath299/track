@@ -78,13 +78,14 @@ pub fn load(name: &str, flags: &Flags, trust: Trust) -> anyhow::Result<Loaded> {
         && !commands.trusted
     {
         eprintln!(
-            "warning: this project's profile defines commands. The project is not trusted, \
-             so they were not loaded:"
+            "warning: this project's profile defines the following, and the project is not \
+             trusted. Its hooks and custom tools were not loaded, and its permission rules \
+             only apply where they are stricter than yours:"
         );
         for command in &commands.commands {
             eprintln!("  {command}");
         }
-        eprintln!("Read them, and if you want them to run, pass --trust-project to `tack run`.");
+        eprintln!("Read them. To put them into effect, pass --trust-project to `tack run`.");
     }
     Ok(loaded)
 }

@@ -3,6 +3,11 @@ prompt = "Change keep.txt and add new.txt."
 # After the run, undo once: everything changed since the user's input.
 undo = 1
 
+# The profile below loosens the permission rules, which a project may only
+# do once it is trusted.
+[flags]
+trust_project = true
+
 [profile.permissions]
 default = "allow"
 

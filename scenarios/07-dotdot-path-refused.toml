@@ -2,6 +2,11 @@ name = "A path with `..` that leaves the workspace is refused"
 prompt = "Read the file above the project."
 
 # Everything is allowed by the rules. Confinement is separate and still applies.
+# The profile below loosens the permission rules, which a project may only
+# do once it is trusted.
+[flags]
+trust_project = true
+
 [profile.permissions]
 default = "allow"
 

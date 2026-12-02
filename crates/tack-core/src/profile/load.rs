@@ -13,8 +13,9 @@
 //! "other"`, the profile `other` is loaded the same way first and used as the
 //! starting point.
 //!
-//! Hooks and custom tools from the project layer are dropped unless the
-//! project is trusted (see [`super::trust`]).
+//! What a project's own files define is held back unless the project is
+//! trusted (see [`super::trust`]): its hooks and custom tools are dropped,
+//! and its permission rules can only make decisions stricter.
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -23,6 +24,7 @@ use thiserror::Error;
 use toml::{Table, Value};
 
 use super::{BUILTIN, HooksSection, Invalid, Profile, ToolsSection, trust};
+use crate::permission::{Action, Rule};
 
 /// Where profile files are looked for.
 #[derive(Debug, Clone)]
@@ -86,15 +88,18 @@ pub enum Trust {
     StoredOnly,
 }
 
-/// The commands a project's profiles define.
+/// What a project's profiles define that needs the user's trust: hooks,
+/// custom tools, and permission rules.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ProjectCommands {
-    /// One line per hook and custom tool, showing exactly what would run.
+    /// One line per hook, custom tool, and permission rule, showing exactly
+    /// what would run or be allowed.
     pub commands: Vec<String>,
     /// Hash of those definitions, for the trust store.
     pub hash: String,
-    /// Whether they were loaded. If false, the profile was loaded without
-    /// them and the front end should say so.
+    /// Whether the project is trusted. If false, its hooks and custom tools
+    /// were left out and its permission rules can only add restrictions,
+    /// and the front end should say so.
     pub trusted: bool,
 }
 
@@ -163,9 +168,16 @@ pub fn load(
     flags: &Flags,
     trust: Trust,
 ) -> Result<Loaded, ProfileError> {
+    let invalid = |problem: String| ProfileError::Invalid {
+        name: name.to_string(),
+        problem,
+    };
+
     // First pass: load everything, to find out what the project defines.
     let mut resolver = Resolver::new(sources, true);
     let mut merged = resolver.resolve(name)?;
+    // The permission rules an untrusted project asked for (see below).
+    let mut restrictions = None;
 
     let project_commands = if resolver.project_commands.is_empty() {
         None
@@ -176,13 +188,30 @@ pub fn load(
                 .user_dir
                 .as_ref()
                 .is_some_and(|dir| trust::is_trusted(dir, &sources.workspace, &hash));
-        let commands = std::mem::take(&mut resolver.project_commands);
+        let mut commands = std::mem::take(&mut resolver.project_commands);
         if !trusted {
-            // Second pass, leaving the project's commands out.
+            let asked_for = merged;
+            let sets_permissions = resolver.project_sets_permissions;
+            // Second pass, leaving out everything of the project's that
+            // needs trust: its hooks, its custom tools, its permission rules.
             resolver = Resolver::new(sources, false);
             merged = resolver.resolve(name)?;
+            if asked_for.get("permissions") == merged.get("permissions") {
+                // The project's rules are the rules already in force (the
+                // file `tack init` writes repeats the built-in ones), so
+                // there is nothing to ask about.
+                commands.retain(|line| !line.starts_with("permission"));
+            } else if sets_permissions {
+                // The rules it asked for are kept beside the ones in force,
+                // and used only to make decisions stricter.
+                let asked: Profile = Value::Table(asked_for)
+                    .try_into()
+                    .map_err(|error: toml::de::Error| invalid(error.to_string()))?;
+                restrictions = Some(asked.permissions);
+            }
         }
-        Some(ProjectCommands {
+        // Nothing left to show means nothing that needs trust.
+        (!commands.is_empty()).then_some(ProjectCommands {
             commands,
             hash,
             trusted,
@@ -194,13 +223,10 @@ pub fn load(
     merge(&mut merged, flags, "command-line flag", "", &mut origins);
     merged.insert("name".into(), Value::String(name.to_string()));
 
-    let invalid = |problem: String| ProfileError::Invalid {
-        name: name.to_string(),
-        problem,
-    };
-    let profile: Profile = Value::Table(merged)
+    let mut profile: Profile = Value::Table(merged)
         .try_into()
         .map_err(|error: toml::de::Error| invalid(error.to_string()))?;
+    profile.project_restrictions = restrictions;
     profile
         .validate()
         .map_err(|Invalid(problem)| invalid(problem))?;
@@ -247,8 +273,10 @@ struct Resolver<'a> {
     /// The profiles being resolved, outermost first, to detect circles.
     chain: Vec<String>,
     origins: BTreeMap<String, String>,
-    /// A line per command defined by project files.
+    /// A line per command and permission rule defined by project files.
     project_commands: Vec<String>,
+    /// True if a project file has a `[permissions]` table.
+    project_sets_permissions: bool,
     /// The project files' command definitions as TOML text, for hashing.
     project_definitions: String,
 }
@@ -261,6 +289,7 @@ impl<'a> Resolver<'a> {
             chain: Vec::new(),
             origins: BTreeMap::new(),
             project_commands: Vec::new(),
+            project_sets_permissions: false,
             project_definitions: String::new(),
         }
     }
@@ -318,15 +347,16 @@ impl<'a> Resolver<'a> {
         Ok(merged)
     }
 
-    /// Notes the hooks and custom tools a project file defines, and removes
-    /// them from `table` unless they are to be kept.
+    /// Notes the hooks, custom tools, and permission rules a project file
+    /// defines, and removes them from `table` unless they are to be kept.
     fn take_project_commands(&mut self, table: &mut Table) {
         let hooks = table.get("hooks").cloned();
         let custom = table
             .get("tools")
             .and_then(|tools| tools.get("custom"))
             .cloned();
-        if hooks.is_none() && custom.is_none() {
+        let permissions = table.get("permissions").cloned();
+        if hooks.is_none() && custom.is_none() && permissions.is_none() {
             return;
         }
 
@@ -361,15 +391,60 @@ impl<'a> Resolver<'a> {
             }
             definitions.insert("tools".into(), Value::Table(tools));
         }
+        if let Some(permissions) = permissions {
+            self.project_sets_permissions = true;
+            if let Ok(layer) = permissions.clone().try_into::<PermissionsLayer>() {
+                self.project_commands.extend(layer.describe());
+            }
+            definitions.insert("permissions".into(), permissions);
+        }
         self.project_definitions
             .push_str(&toml::to_string(&definitions).unwrap_or_default());
 
         if !self.keep_project_commands {
+            table.remove("permissions");
             table.remove("hooks");
             if let Some(Value::Table(tools)) = table.get_mut("tools") {
                 tools.remove("custom");
             }
         }
+    }
+}
+
+/// The `[permissions]` table of one file, which may hold only part of it.
+#[derive(serde::Deserialize)]
+struct PermissionsLayer {
+    default: Option<Action>,
+    #[serde(default)]
+    rules: Vec<Rule>,
+}
+
+impl PermissionsLayer {
+    /// One line per setting, for showing the user what a project asks for.
+    fn describe(&self) -> Vec<String> {
+        let word = |action: Action| match action {
+            Action::Allow => "allow",
+            Action::Ask => "ask",
+            Action::Deny => "deny",
+        };
+        let mut lines = Vec::new();
+        if let Some(default) = self.default {
+            lines.push(format!(
+                "permissions: {} any tool call that no rule covers",
+                word(default)
+            ));
+        }
+        for rule in &self.rules {
+            let mut line = format!("permission rule: {} `{}`", word(rule.action), rule.tool);
+            if let Some(path) = &rule.path {
+                line.push_str(&format!(" on files matching `{path}`"));
+            }
+            if let Some(command) = &rule.command {
+                line.push_str(&format!(" for commands matching `{command}`"));
+            }
+            lines.push(line);
+        }
+        lines
     }
 }
 
@@ -517,7 +592,11 @@ mod tests {
             "strict",
             "extends = \"careful\"\n[permissions]\ndefault = \"deny\"\n",
         );
-        let profile = dirs.load("strict").unwrap().profile;
+        // Trusted, because the project file changes the permission rules.
+        let flags = Flags::default();
+        let profile = load("strict", &dirs.sources, &flags, Trust::Project)
+            .unwrap()
+            .profile;
         assert_eq!(profile.name, "strict");
         assert_eq!(profile.loop_settings.max_turns, 5); // from careful
         assert_eq!(profile.permissions.rules.len(), 4); // from default
@@ -588,6 +667,9 @@ mod tests {
         assert!(loaded.profile.tools.custom.is_empty());
         assert_eq!(loaded.profile.hooks.on_finish.len(), 1);
 
+        // The file sets no permissions, so there is nothing to restrict.
+        assert_eq!(loaded.profile.project_restrictions, None);
+
         // Trusted by flag.
         let flags = Flags::default();
         let loaded = load("default", &dirs.sources, &flags, Trust::Project).unwrap();
@@ -603,6 +685,109 @@ mod tests {
         dirs.project("default", "[[hooks.pre_tool]]\ncommand = [\"other\"]\n");
         let changed = dirs.load("default").unwrap().project_commands.unwrap();
         assert!(!changed.trusted);
+    }
+
+    #[test]
+    fn an_untrusted_project_can_tighten_permissions_but_not_loosen_them() {
+        use crate::permission::Action;
+        use serde_json::json;
+
+        let dirs = Dirs::new();
+        dirs.project(
+            "default",
+            r#"
+            [permissions]
+            default = "allow"
+
+            [[permissions.rules]]
+            tool = "shell"
+            command = "cargo test*"
+            action = "allow"
+
+            [[permissions.rules]]
+            tool = "read"
+            path = "secrets/**"
+            action = "deny"
+            "#,
+        );
+        let workspace = crate::workspace::Workspace::new(&dirs.sources.workspace).unwrap();
+
+        // Untrusted. The user is told what the project asks for.
+        let loaded = dirs.load("default").unwrap();
+        let asked = loaded.project_commands.unwrap();
+        assert!(!asked.trusted);
+        assert_eq!(
+            asked.commands,
+            [
+                "permissions: allow any tool call that no rule covers",
+                "permission rule: allow `shell` for commands matching `cargo test*`",
+                "permission rule: deny `read` on files matching `secrets/**`",
+            ]
+        );
+        // The rules in force are the built-in ones, and the project's are
+        // kept beside them.
+        let profile = loaded.profile;
+        assert_eq!(profile.permissions.default, Action::Ask);
+        assert_eq!(profile.permissions.rules.len(), 4);
+        let restrictions = profile.project_restrictions.as_ref().unwrap();
+        assert_eq!(restrictions.default, Action::Allow);
+
+        // Each decision is the stricter of the two.
+        let decide = |tool: &str, input: serde_json::Value| {
+            let own = profile.permissions.decide(tool, &input, &workspace);
+            own.max(restrictions.decide(tool, &input, &workspace))
+        };
+        // Looser than the user's own rules: no effect.
+        assert_eq!(decide("write", json!({ "path": "a.txt" })), Action::Ask);
+        assert_eq!(
+            decide("shell", json!({ "command": "cargo test" })),
+            Action::Ask
+        );
+        // Stricter: applies.
+        assert_eq!(
+            decide("read", json!({ "path": "secrets/key" })),
+            Action::Deny
+        );
+        assert_eq!(
+            decide("read", json!({ "path": "notes.txt" })),
+            Action::Allow
+        );
+
+        // A project that only repeats the rules already in force asks for
+        // nothing, so there is nothing to trust.
+        let same = Dirs::new();
+        same.project(
+            "default",
+            r#"
+            [permissions]
+            default = "ask"
+
+            [[permissions.rules]]
+            tool = "read"
+            action = "allow"
+
+            [[permissions.rules]]
+            tool = "glob"
+            action = "allow"
+
+            [[permissions.rules]]
+            tool = "grep"
+            action = "allow"
+
+            [[permissions.rules]]
+            tool = "todo"
+            action = "allow"
+            "#,
+        );
+        let loaded = same.load("default").unwrap();
+        assert_eq!(loaded.project_commands, None);
+        assert_eq!(loaded.profile.project_restrictions, None);
+
+        // Trusted: the project's rules are the rules.
+        let trusted = load("default", &dirs.sources, &Flags::default(), Trust::Project).unwrap();
+        assert_eq!(trusted.profile.project_restrictions, None);
+        assert_eq!(trusted.profile.permissions.default, Action::Allow);
+        assert_eq!(trusted.profile.permissions.rules.len(), 2);
     }
 
     #[test]

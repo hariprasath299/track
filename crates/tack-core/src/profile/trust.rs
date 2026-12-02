@@ -1,12 +1,21 @@
-//! Workspace trust: whether a project's own commands may run.
+//! Workspace trust: how much say a project has over what tack does.
 //!
-//! A project profile can define hooks and custom tools, and those run
-//! commands. A repository someone has just cloned must not be able to run
-//! commands merely because tack was started in it. So the first time a
-//! project defines commands, the user is shown them and asked. The answer is
-//! remembered here, in `trusted.toml` in the user's config folder, keyed by
-//! the workspace path and a hash of the commands. If the commands change, the
-//! hash changes, and the user is asked again.
+//! A project profile can define hooks and custom tools, which run commands,
+//! and permission rules, which decide what the agent may do without asking.
+//! A repository someone has just cloned must not be able to run commands, or
+//! to let the agent run them unasked, merely because tack was started in it.
+//!
+//! So the first time a project defines any of these, the user is shown them
+//! and asked. Until the user agrees:
+//!
+//! - the project's hooks and custom tools are left out;
+//! - the project's permission rules can only make a decision stricter. If
+//!   the project says "allow" where the user's own rules say "ask", it stays
+//!   "ask". If the project says "deny", it is "deny".
+//!
+//! The answer is remembered here, in `trusted.toml` in the user's config
+//! folder, keyed by the workspace path and a hash of what the project
+//! defined. If that changes, the hash changes, and the user is asked again.
 
 use std::path::Path;
 

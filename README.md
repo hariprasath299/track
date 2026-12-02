@@ -102,8 +102,19 @@ tool = "write"
 action = "allow"
 ```
 
-Run step 1 again: the write now goes through, and `summary.txt` appears. You
-have changed how the agent behaves without touching its code.
+Now run step 1 again with `--trust-project` on the end:
+
+```
+tack run "Summarise my notes" --script ../track/examples/quickstart.toml --trust-project
+```
+
+The write goes through, and `summary.txt` appears. You have changed how the
+agent behaves without touching its code.
+
+Why the extra flag? The rule you added lets the agent do more without
+asking, and it lives in the project. tack does not let a project loosen its
+own rules until you say you trust it, because the next project you clone
+might try the same. In the full-screen interface you are asked once instead.
 
 ```
 tack config show --origin     # every setting, and which file it came from
@@ -225,12 +236,13 @@ The Tavily adapter is unverified against the live API.
 - **File tools are confined.** `read`, `write`, `edit`, `glob`, and `grep`
   can only reach files inside the folder tack was started in. Symlinks and
   `..` cannot lead out of it, and a profile cannot switch this off.
-- **A project's commands need your trust.** Hooks and custom tools defined
-  by a project's own profile are not loaded until you agree: the interface
-  shows them and asks, and `tack run` leaves them out unless you pass
-  `--trust-project`. This does not cover a project profile's permission
-  rules, so read a project's `.tack/` folder before working in a project you
-  did not write.
+- **A project needs your trust to run commands or loosen the rules.** Hooks
+  and custom tools defined by a project's own profile are not loaded, and
+  its permission rules can only make things stricter, until you agree: the
+  interface shows what the project defines and asks, and `tack run` leaves
+  it out unless you pass `--trust-project`. A repository you have just
+  cloned cannot make tack run anything, or let the agent run anything
+  unasked.
 - **`web_fetch` stays out of your network.** It refuses loopback, private,
   and link-local addresses, names that resolve to them, and redirects that
   lead to them, unless a profile allows it.
@@ -259,6 +271,8 @@ tack was built to be read.
   press to the finished turn, file by file. Start here.
 - [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) explains how the code is
   organised and why.
+- [docs/LIVE-CHECK.md](docs/LIVE-CHECK.md) is the procedure for the first
+  run against a real model, which has not been done.
 - `DECISIONS.md` records every choice made where the specification was
   silent. `MASTER-PROMPT.md` is the specification. `PROJECT-STATE.md` says
   what is done and what is known not to work.

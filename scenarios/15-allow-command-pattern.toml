@@ -2,6 +2,11 @@ name = "An allow rule with a command pattern permits a matching command and not 
 prompt = "Run both commands."
 
 # default stays "ask", which is denied because nobody is there to answer.
+# The profile below loosens the permission rules, which a project may only
+# do once it is trusted.
+[flags]
+trust_project = true
+
 [[profile.permissions.rules]]
 tool = "shell"
 command = "echo ok*"

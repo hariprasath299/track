@@ -1,6 +1,11 @@
 name = "Write a new file"
 prompt = "Create out/hello.txt."
 
+# The profile below loosens the permission rules, which a project may only
+# do once it is trusted.
+[flags]
+trust_project = true
+
 [profile.permissions]
 default = "allow"
 

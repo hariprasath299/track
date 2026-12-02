@@ -57,6 +57,12 @@ pub struct Profile {
     pub hooks: HooksSection,
     /// `[web]`: the web tools.
     pub web: WebSection,
+    /// The permission rules a project asked for, when the project is not
+    /// trusted. They are applied on top of `permissions` and can only make a
+    /// decision stricter, never looser (see [`trust`]). Set by the loader,
+    /// never read from a file.
+    #[serde(skip)]
+    pub project_restrictions: Option<Permissions>,
 }
 
 /// Which kind of model provider to use.
@@ -430,6 +436,11 @@ impl Profile {
         self.permissions
             .validate()
             .map_err(|error| Invalid(error.to_string()))?;
+        if let Some(restrictions) = &self.project_restrictions {
+            restrictions
+                .validate()
+                .map_err(|error| Invalid(error.to_string()))?;
+        }
 
         for name in &self.tools.enabled {
             if !crate::tools::BUILTIN_NAMES.contains(&name.as_str()) {

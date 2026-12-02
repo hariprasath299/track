@@ -330,26 +330,37 @@ needs `api_key_env`; it is unverified against the live service.
 
 ## Trust
 
-Hooks and custom tools run commands. A repository you have just cloned must
-not be able to run commands on your machine only because you started tack in
-it.
+A project's profile can do two things that you would not want a repository
+you have just cloned to do on its own:
 
-So when a **project** profile defines hooks or custom tools, tack does not
-load them until you have agreed:
+- define **hooks and custom tools**, which run commands on your machine;
+- set **permission rules**, which decide what the agent may do without
+  asking you.
 
-- The full-screen interface shows exactly what commands the project defines
-  and asks. If you say yes, the answer is remembered for that project and
-  those exact commands. If the commands change, you are asked again.
-- `tack run` never asks. It leaves the project's hooks and custom tools out,
-  prints which ones, and carries on. Pass `--trust-project` to load them for
-  that run.
+So when a **project** profile contains either, tack holds it back until you
+have agreed. While a project is not trusted:
 
-Hooks and custom tools in your own user profile, and the rest of a project's
-profile, are always loaded.
+- its hooks and custom tools are not loaded;
+- its permission rules can only make a decision stricter. If the project
+  says `allow` where your own rules say `ask`, it stays `ask`. If the project
+  says `deny`, it is `deny`. An untrusted project can protect its files from
+  the agent. It cannot open your machine to it.
 
-Trust does not cover a project profile's permission rules. A project file
-can still say `default = "allow"`. Read a project's `.tack/` folder before
-you work in a project you did not write.
+How you agree:
+
+- The full-screen interface shows exactly what the project defines and asks.
+  If you say yes, the answer is remembered for that project and exactly
+  those definitions. If they change, you are asked again.
+- `tack run` never asks. It prints what the project defines and carries on
+  without it. Pass `--trust-project` to put it into effect for that run.
+
+Your own user profile is always in full effect, and so is the rest of a
+project's profile (the model, the prompt, loop limits, and so on).
+
+Rules that only repeat the ones already in force, like those in the file
+`tack init` writes, change nothing and need no trust. But a permission rule
+you add to a project's profile yourself does wait for your trust. That is one extra key press in the interface, the
+first time, and `--trust-project` with `tack run`.
 
 ## Built-in profiles
 

@@ -4,17 +4,17 @@ Type a message and press Enter. /help lists the commands.
 
 
 
-
   ┌ Trust this project? ─────────────────────────────────────────────────────┐
-  │This project's profile defines commands that would run on your machine:   │
+  │This project's profile defines the following. They would run commands on  │
+  │your machine, or change what the agent may do without asking:             │
   │                                                                          │
   │pre_tool hook (for tools matching `shell`): python                        │
   │.tack/hooks/check_command.py                                              │
   │custom tool `run_tests`: cargo test {filter}                              │
+  │permission rule: allow `shell` for commands matching `cargo test*`        │
   │                                                                          │
-  │[t] trust this project and load them   [n] not now                        │
+  │[t] trust this project and put them into effect   [n] not now             │
   └──────────────────────────────────────────────────────────────────────────┘
-
 
 
 

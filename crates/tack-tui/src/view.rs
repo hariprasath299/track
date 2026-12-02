@@ -16,6 +16,7 @@ use ratatui::widgets::{Block, Clear, Paragraph};
 use serde_json::Value;
 use tack_core::event::ToolStatus;
 use tack_core::tools::todo::{TodoItem, TodoStatus};
+use unicode_width::{UnicodeWidthChar as _, UnicodeWidthStr as _};
 
 use crate::state::{AppState, Dialog, Item, Status, ToolCard};
 
@@ -292,8 +293,7 @@ fn render_input(state: &AppState, frame: &mut Frame, area: Rect) {
         .rsplit('\n')
         .next()
         .unwrap_or_default()
-        .chars()
-        .count();
+        .width();
     // With more lines than fit, show the ones around the cursor.
     let first_row = cursor_row.saturating_sub(MAX_INPUT_LINES - 1);
 
@@ -352,7 +352,7 @@ fn status_text(status: &Status, todos: &[TodoItem], width: usize) -> String {
         } else {
             format!("{text} | {part}")
         };
-        if next.chars().count() > width && !text.is_empty() {
+        if next.width() > width && !text.is_empty() {
             break;
         }
         text = next;
@@ -380,7 +380,8 @@ fn render_dialog(dialog: &Dialog, frame: &mut Frame, area: Rect) {
         Dialog::Trust(commands) => {
             let mut lines = vec![
                 (
-                    "This project's profile defines commands that would run on your machine:"
+                    "This project's profile defines the following. They would run commands on \
+                     your machine, or change what the agent may do without asking:"
                         .to_string(),
                     Kind::Assistant,
                 ),
@@ -390,7 +391,7 @@ fn render_dialog(dialog: &Dialog, frame: &mut Frame, area: Rect) {
             (
                 " Trust this project? ",
                 lines,
-                "[t] trust this project and load them   [n] not now",
+                "[t] trust this project and put them into effect   [n] not now",
             )
         }
     };
@@ -434,13 +435,13 @@ fn render_dialog(dialog: &Dialog, frame: &mut Frame, area: Rect) {
     );
 }
 
-/// Breaks `text` into lines of at most `width` characters, at a space where
+/// Breaks `text` into lines at most `width` columns wide, at a space where
 /// there is one. Continuation lines keep the indentation of the first, so an
 /// indented block stays a block. Tabs become two spaces. An empty text is one
 /// empty line.
-// ponytail: counts characters, not terminal columns, so wide characters
-// (CJK, emoji) make a line overrun. Use the `unicode-width` crate if that
-// matters.
+///
+/// Width is measured in terminal columns: most characters take one, and
+/// Chinese, Japanese, and Korean characters and most emoji take two.
 fn wrap(text: &str, width: usize) -> Vec<String> {
     let text = text.replace('\t', "  ");
     let indent: String = text
@@ -457,20 +458,38 @@ fn wrap(text: &str, width: usize) -> Vec<String> {
 
     let mut lines = Vec::new();
     let mut rest: Vec<char> = text[indent.len()..].chars().collect();
-    while rest.len() > room {
-        // Break after the last space that fits, or mid-word if there is none.
-        let cut = rest[..=room]
+    loop {
+        // How many of the remaining characters fit on one line.
+        let mut columns = 0;
+        let fit = rest
+            .iter()
+            .take_while(|character| {
+                columns += character.width().unwrap_or(0);
+                columns <= room
+            })
+            .count();
+        if fit == rest.len() {
+            break;
+        }
+        // Break after the last space that fits, or mid-word if there is
+        // none. Always take at least one character, so that a character
+        // wider than the whole line cannot stop progress.
+        let cut = rest[..=fit]
             .iter()
             .rposition(|character| *character == ' ')
             .filter(|position| *position > 0)
-            .unwrap_or(room);
+            .unwrap_or(fit.max(1));
         let line: String = rest[..cut].iter().collect();
         lines.push(format!("{indent}{line}"));
         let skip = usize::from(rest.get(cut) == Some(&' '));
         rest.drain(..cut + skip);
     }
-    let line: String = rest.into_iter().collect();
-    lines.push(format!("{indent}{line}"));
+    // What is left is the last line. (Nothing is left when a character too
+    // wide for the line was the last one; an empty text is still one line.)
+    if !rest.is_empty() || lines.is_empty() {
+        let line: String = rest.into_iter().collect();
+        lines.push(format!("{indent}{line}"));
+    }
     lines
 }
 
@@ -491,6 +510,13 @@ mod tests {
             ["    one two", "    three four"]
         );
         assert_eq!(wrap("1\tx", 10), ["1  x"]);
+        // Wide characters take two columns each: four fit in eight columns.
+        assert_eq!(
+            wrap("\u{65e5}\u{672c}\u{8a9e}\u{3067}\u{66f8}\u{304f}", 8),
+            ["\u{65e5}\u{672c}\u{8a9e}\u{3067}", "\u{66f8}\u{304f}"]
+        );
+        // A character wider than the line still gets a line.
+        assert_eq!(wrap("\u{65e5}\u{672c}", 1), ["\u{65e5}", "\u{672c}"]);
     }
 
     #[test]

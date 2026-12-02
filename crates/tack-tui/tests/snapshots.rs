@@ -248,6 +248,7 @@ fn trust_dialog() {
             "pre_tool hook (for tools matching `shell`): python .tack/hooks/check_command.py"
                 .to_string(),
             "custom tool `run_tests`: cargo test {filter}".to_string(),
+            "permission rule: allow `shell` for commands matching `cargo test*`".to_string(),
         ]),
     );
     assert_snapshot("trust-dialog", &screen(&state, 80, 24));
@@ -421,7 +422,7 @@ async fn trusting_a_project_is_remembered_and_loads_its_commands() {
     let project_profile = "[[hooks.pre_tool]]\ncommand = [\"a-project-hook\"]\n";
 
     // The project defines a hook and is not trusted, so the interface asks.
-    let mut harness = Harness::new("", project_profile).await;
+    let mut harness = Harness::untrusted("", project_profile).await;
     assert!(harness.screen().contains("Trust this project?"));
     assert!(harness.screen().contains("a-project-hook"));
     let trust_file = harness
@@ -434,7 +435,7 @@ async fn trusting_a_project_is_remembered_and_loads_its_commands() {
     // "Not now": nothing is loaded and nothing is remembered.
     harness.press(KeyCode::Char('n'));
     harness.settle().await;
-    assert!(harness.screen().contains("were not loaded"));
+    assert!(harness.screen().contains("are not loaded"));
     harness.enter("/config");
     harness.settle().await;
     assert!(!harness.screen().contains("a-project-hook"));
@@ -442,7 +443,7 @@ async fn trusting_a_project_is_remembered_and_loads_its_commands() {
 
     // "Trust": the answer is saved, and the profile is loaded again with
     // the hook in it.
-    let mut harness = Harness::new("", project_profile).await;
+    let mut harness = Harness::untrusted("", project_profile).await;
     let trust_file = harness
         .project
         .parent()
