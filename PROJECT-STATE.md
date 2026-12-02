@@ -1,16 +1,16 @@
 # tack: project state
 
-Last updated: 2026-12-03 by session 1 (Phase 4 built locally, waiting on CI)
+Last updated: 2026-12-03 by session 1 (Phase 4 gate passed, Phase 5 starting)
 
 ## Current phase
-Phase 4: sessions, context, undo, plan mode, metrics
+Phase 5: web tools
 
 ## Phase checklist
 - [x] Phase 0: scaffold and CI
 - [x] Phase 1: agent loop with the scripted model
 - [x] Phase 2: tools and permissions
 - [x] Phase 3: profiles, hooks, custom tools, trust
-- [ ] Phase 4: sessions, context, undo, plan mode, metrics
+- [x] Phase 4: sessions, context, undo, plan mode, metrics
 - [ ] Phase 5: web tools
 - [ ] Phase 6: TUI
 - [ ] Phase 7: provider adapters against the mock server
@@ -18,21 +18,12 @@ Phase 4: sessions, context, undo, plan mode, metrics
 - [ ] Phase 9: live API check (optional, only when the owner asks)
 
 ## In progress
-Phase 4 is done locally on Windows. Its gate is waiting on CI. Next concrete
-step: push, check the CI run, fix anything Linux shows, and when green tick
-Phase 4 and start Phase 5 (`web_fetch` first, with the mock HTTP server in
-`tack-testkit`).
-
-Phase 4 items:
-- [x] Sessions: JSONL transcripts, `--resume`, `tack sessions list`
-- [x] Context: token estimate, compaction at the threshold, `Agent::compact` for a manual one
-- [x] Undo checkpoints (`Agent::undo`)
-- [x] Plan mode (`profiles/plan.toml`) and `Agent::set_profile`
-- [x] Metrics: in the final event, in the metrics log, and `--output json | stream-json`
-- [ ] CI green on Windows and Linux for these commits
+Phase 5 has not been started. Next concrete step: read the current docs of
+`reqwest`, add a mock HTTP server to `tack-testkit`, then build `web_fetch`
+(address checks first) and scenarios 35 and 36.
 
 ## Scenario status
-Passing (Windows, local): 1 to 31, 33, 34, 38, 39, 40
+Passing (Windows and Linux, CI): 1 to 31, 33, 34, 38, 39, 40
 Failing: none
 Not yet written: 32, 35, 36, 37
 
@@ -59,20 +50,21 @@ Scenarios 11 and 34 each have a Unix file and a Windows file. One extra file,
 - Local Linux check: `cargo clippy --workspace --all-targets --target x86_64-unknown-linux-gnu -- -D warnings` (needs `rustup target add x86_64-unknown-linux-gnu`). It lints the Unix code paths without running them.
 
 ## Last gate result
-Phase 3, 2026-12-03. Passed: scenarios 16 to 23 and 38 (and all earlier ones still pass).
+Phase 4, 2026-12-03. Passed: scenarios 24 to 28 and 39 (and all earlier ones still pass).
 
 Local (Windows 11, Rust 1.100.1):
 - `cargo fmt --all --check`: clean
 - `cargo clippy --workspace --all-targets -- -D warnings`: clean (also clean for `--target x86_64-unknown-linux-gnu`)
-- `cargo test --workspace`: 48 passed, 0 failed, 0 ignored
-- `cargo test -p tack-testkit -- --nocapture`: 31 scenario files pass, 2 are the Unix variants of 11 and 34
+- `cargo test --workspace`: 63 passed, 0 failed, 0 ignored
+- `cargo test -p tack-testkit -- --nocapture`: 37 scenario files pass, 2 are the Unix variants of 11 and 34
 
-CI, commit ee22c8f: https://github.com/hariprasath299/track/actions/runs/46919507706
+CI, commit 3b34a81: https://github.com/hariprasath299/track/actions/runs/46922545117
 - `test (windows-latest)`: success
 - `test (ubuntu-latest)`: success
 - `build-macos`: success
 
 Earlier gates:
+- Phase 3, 2026-12-03, commit ee22c8f: https://github.com/hariprasath299/track/actions/runs/46919507706 (all three jobs green)
 - Phase 2, 2026-12-03, commit 090eac6: https://github.com/hariprasath299/track/actions/runs/46915037278 (all three jobs green)
 - Phase 1, 2026-12-03, commit 0878255: https://github.com/hariprasath299/track/actions/runs/46910843713 (all three jobs green)
 - Phase 0, 2026-12-03, commit fa79623: https://github.com/hariprasath299/track/actions/runs/46908449948 (all three jobs green)
