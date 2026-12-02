@@ -35,7 +35,8 @@ keep_recent_turns = 6
 tool_output_max_bytes = 30000
 
 [tools]
-enabled = ["read", "write", "edit", "glob", "grep", "shell", "todo"]
+# `web_search` is listed, but exists only once `[web.search]` names a provider.
+enabled = ["read", "write", "edit", "glob", "grep", "shell", "todo", "web_fetch", "web_search"]
 
 [tools.shell]
 shell = "auto"                   # auto | bash | sh | pwsh | powershell | cmd
@@ -62,8 +63,9 @@ tool = "todo"
 action = "allow"
 
 [web]
-allow_private_addresses = false
+allow_private_addresses = false  # let web_fetch reach loopback and private addresses
 
 [web.search]
-provider = "none"                # none | fake | <one real adapter>
-api_key_env = ""
+provider = "none"                # none | fake | tavily
+api_key_env = ""                 # name of the environment variable holding the key
+base_url = ""                    # optional override of the search service's address

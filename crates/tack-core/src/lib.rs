@@ -21,6 +21,7 @@ pub mod hooks;
 pub mod message;
 pub mod metrics;
 pub mod model;
+pub mod net;
 pub mod output;
 pub mod permission;
 pub mod pipeline;

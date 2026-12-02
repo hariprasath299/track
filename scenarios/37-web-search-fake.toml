@@ -1,0 +1,30 @@
+name = "`web_search` returns results from the fake provider"
+prompt = "Search for rust coding agents."
+
+[profile.permissions]
+default = "allow"
+
+# With the default provider, "none", the web_search tool does not exist.
+[profile.web.search]
+provider = "fake"
+
+[[script]]
+tool_calls = [{ name = "web_search", input = { query = "rust coding agents", max_results = 2 } }]
+
+# Each result has a title, a URL, and a snippet, and only two were asked for.
+[[script]]
+text = "I found two results."
+expect_request_contains = [
+    "[tools]\nread, write, edit, glob, grep, shell, todo, web_fetch, web_search, echo",
+    "[tool_result]\n1. Fake result 1 for \"rust coding agents\"\n   https://example.com/result-1\n   This is fake search result number 1.\n2. Fake result 2 for \"rust coding agents\"\n   https://example.com/result-2\n   This is fake search result number 2.\n",
+]
+expect_request_excludes = ["Fake result 3"]
+
+[expect]
+outcome = "finished"
+exit_code = 0
+events = [
+    "tool_started", "tool_finished", "turn_finished",
+    "text_delta", "turn_finished",
+    "run_finished",
+]

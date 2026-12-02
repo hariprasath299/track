@@ -13,7 +13,7 @@ serde.workspace = true
 serde_json.workspace = true
 tempfile.workspace = true
 thiserror.workspace = true
-tokio = { workspace = true, features = ["time", "rt"] }
+tokio = { workspace = true, features = ["time", "rt", "net", "io-util"] }
 toml.workspace = true
 
 [dev-dependencies]

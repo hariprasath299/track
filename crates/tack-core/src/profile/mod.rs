@@ -338,7 +338,7 @@ pub enum OnError {
     Continue,
 }
 
-/// The `[web]` table. Used by the web tools (Phase 5).
+/// The `[web]` table: settings of the web tools.
 #[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct WebSection {
@@ -353,10 +353,12 @@ pub struct WebSection {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct WebSearchSection {
-    /// `none`, `fake`, or the name of the real adapter.
+    /// `none` (no `web_search` tool), `fake` (made-up results), or `tavily`.
     pub provider: String,
     /// Name of the environment variable holding the search API key.
     pub api_key_env: String,
+    /// The search service's address, to override its default.
+    pub base_url: String,
 }
 
 impl Default for WebSearchSection {
@@ -364,6 +366,7 @@ impl Default for WebSearchSection {
         Self {
             provider: "none".to_string(),
             api_key_env: String::new(),
+            base_url: String::new(),
         }
     }
 }
@@ -400,6 +403,26 @@ impl Profile {
                 "`context.compact_at` is {}, but it must be above 0 and at most 1.",
                 self.context.compact_at
             ));
+        }
+
+        let search = &self.web.search;
+        match search.provider.as_str() {
+            "none" | "fake" => {}
+            "tavily" if search.api_key_env.is_empty() => {
+                return fail(
+                    "`web.search.api_key_env` is required for the `tavily` search provider. Add \
+                     `api_key_env = \"<NAME OF THE ENVIRONMENT VARIABLE HOLDING YOUR KEY>\"` \
+                     under `[web.search]`."
+                        .into(),
+                );
+            }
+            "tavily" => {}
+            other => {
+                return fail(format!(
+                    "`web.search.provider` is `{other}`, but it must be `none`, `fake`, or \
+                     `tavily`."
+                ));
+            }
         }
 
         self.permissions

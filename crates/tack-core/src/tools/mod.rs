@@ -1,5 +1,6 @@
-//! The built-in tools: `read`, `write`, `edit`, `glob`, `grep`, `shell`, and
-//! `todo`. Also custom tools, which a profile defines as commands.
+//! The built-in tools: `read`, `write`, `edit`, `glob`, `grep`, `shell`,
+//! `todo`, `web_fetch`, and `web_search`. Also custom tools, which a profile
+//! defines as commands.
 //!
 //! Each tool is one file with the same shape: an `Input` struct, a `Tool`
 //! implementation holding the name, the description and the schema the model
@@ -19,6 +20,8 @@ mod read;
 pub mod shell;
 pub mod todo;
 mod walk;
+mod web_fetch;
+pub mod web_search;
 mod write;
 
 use std::hash::{DefaultHasher, Hash as _, Hasher as _};
@@ -26,14 +29,25 @@ use std::hash::{DefaultHasher, Hash as _, Hasher as _};
 use serde::de::DeserializeOwned;
 use serde_json::Value;
 
-use crate::profile::ToolsSection;
+use crate::profile::Profile;
 use crate::tool::{Tool, ToolRegistry};
 
 /// The names of the built-in tools, in the order the model is shown them.
-pub const BUILTIN_NAMES: [&str; 7] = ["read", "write", "edit", "glob", "grep", "shell", "todo"];
+pub const BUILTIN_NAMES: [&str; 9] = [
+    "read",
+    "write",
+    "edit",
+    "glob",
+    "grep",
+    "shell",
+    "todo",
+    "web_fetch",
+    "web_search",
+];
 
-/// The built-in tool of this name.
-fn builtin(name: &str) -> Option<Box<dyn Tool>> {
+/// The built-in tool of this name, set up as the profile says. `None` for an
+/// unknown name, and for `web_search` when the profile has no search provider.
+fn builtin(name: &str, profile: &Profile) -> Option<Box<dyn Tool>> {
     Some(match name {
         "read" => Box::new(read::ReadTool),
         "write" => Box::new(write::WriteTool),
@@ -42,6 +56,12 @@ fn builtin(name: &str) -> Option<Box<dyn Tool>> {
         "grep" => Box::new(grep::GrepTool),
         "shell" => Box::new(shell::ShellTool),
         "todo" => Box::new(todo::TodoTool),
+        "web_fetch" => Box::new(web_fetch::WebFetchTool::new(
+            profile.web.allow_private_addresses,
+        )),
+        "web_search" => Box::new(web_search::WebSearchTool::new(web_search::provider_from(
+            &profile.web.search,
+        )?)),
         _ => return None,
     })
 }
@@ -49,9 +69,14 @@ fn builtin(name: &str) -> Option<Box<dyn Tool>> {
 /// The tools a profile gives the model: the built-in tools it enables, then
 /// its custom tools. Names that are not built-in tools are skipped; profile
 /// validation has already reported them.
-pub fn from_profile(tools: &ToolsSection) -> ToolRegistry {
+pub fn from_profile(profile: &Profile) -> ToolRegistry {
+    let tools = &profile.tools;
     let mut registry = ToolRegistry::new();
-    for tool in tools.enabled.iter().filter_map(|name| builtin(name)) {
+    for tool in tools
+        .enabled
+        .iter()
+        .filter_map(|name| builtin(name, profile))
+    {
         registry.register(tool);
     }
     for spec in &tools.custom {

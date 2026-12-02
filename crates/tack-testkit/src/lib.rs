@@ -36,6 +36,13 @@
 //! content = "..."
 //! links_to_outside = ["escape"]   # workspace paths that link to that folder
 //!
+//! [[http]]                    # pages served by a local mock HTTP server
+//! path = "/page"
+//! content_type = "text/html"
+//! body = "<h1>Hello</h1>"
+//! # status = 302              the default is 200
+//! # location = "/page"        adds a Location header, for a redirect
+//!
 //! [[script]]                  # one table per model call, in order
 //! text = "Text the model writes"
 //! tool_calls = [{ name = "read", input = { path = "notes.txt" } }]
@@ -73,6 +80,10 @@
 //! path of the `tack-test-helper` program, for use as a hook or custom tool
 //! command (see `src/bin/tack-test-helper.rs`).
 //!
+//! In `[[script]]` tool inputs and expectations, the text `{server}` is
+//! replaced by the address of the mock HTTP server, for example
+//! `http://127.0.0.1:49152`.
+//!
 //! The `[[script]]` keys are those of `tack_providers::scripted::ScriptStep`.
 //! `events` lists event types in order; a run of consecutive `text_delta`
 //! events counts as one. Unknown keys anywhere are an error.
@@ -86,6 +97,8 @@
 //! headless mode does.
 
 #![forbid(unsafe_code)]
+
+pub mod mock_http;
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -104,6 +117,8 @@ use tack_core::tool::{BoxFuture, Tool, ToolContext, ToolOutput};
 use tack_core::workspace::Workspace;
 use tack_providers::scripted::{ScriptStep, ScriptedProvider};
 use thiserror::Error;
+
+use crate::mock_http::{MockServer, Route};
 
 /// A scenario that runs longer than this has hung and fails.
 const SCENARIO_TIMEOUT: Duration = Duration::from_secs(60);
@@ -147,6 +162,9 @@ pub struct Scenario {
     /// Workspace paths to create as links to the outside folder.
     #[serde(default)]
     pub links_to_outside: Vec<String>,
+    /// Pages served by a local mock HTTP server during the run.
+    #[serde(default)]
+    pub http: Vec<Page>,
     /// The model's replies, one per model call.
     #[serde(default)]
     pub script: Vec<ScriptStep>,
@@ -196,6 +214,24 @@ pub struct FileSpec {
     pub path: String,
     /// The exact content.
     pub content: String,
+}
+
+/// One page of the mock HTTP server: the answer to `GET <path>`.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Page {
+    /// The path, starting with `/`.
+    pub path: String,
+    /// The status code. 200 when left out.
+    pub status: Option<u16>,
+    /// The `Content-Type` header.
+    #[serde(default)]
+    pub content_type: String,
+    /// If set, a `Location` header with this value (for redirects).
+    pub location: Option<String>,
+    /// The body.
+    #[serde(default)]
+    pub body: String,
 }
 
 /// What a scenario expects of its run.
@@ -356,7 +392,22 @@ async fn observe(scenario: &Scenario, sources: &Sources) -> std::io::Result<Obse
     // Sessions are saved as `tack run` saves them, in a folder of their own.
     let data_dir = tempfile::tempdir()?;
     let store = Store::new(data_dir.path());
-    let provider = Arc::new(ScriptedProvider::new(scenario.script.clone()));
+    // The mock HTTP server, and the script with its address filled in.
+    let routes = scenario
+        .http
+        .iter()
+        .map(|page| {
+            let route = Route::new("GET", &page.path, &page.content_type, &page.body)
+                .with_status(page.status.unwrap_or(200));
+            match &page.location {
+                Some(location) => route.with_header("Location", location),
+                None => route,
+            }
+        })
+        .collect();
+    let server = MockServer::start(routes).await?;
+    let script = with_server_address(&scenario.script, &server.url());
+    let provider = Arc::new(ScriptedProvider::new(script));
     let cancel = CancelToken::new();
     if let Some(delay) = scenario.cancel_after_ms {
         let cancel = cancel.clone();
@@ -434,6 +485,32 @@ async fn observe(scenario: &Scenario, sources: &Sources) -> std::io::Result<Obse
         };
     }
     Ok(observed)
+}
+
+/// Replaces `{server}` in a script's tool inputs and expectations.
+fn with_server_address(script: &[ScriptStep], address: &str) -> Vec<ScriptStep> {
+    fn fill(value: &mut Value, address: &str) {
+        match value {
+            Value::String(text) => *text = text.replace("{server}", address),
+            Value::Array(items) => items.iter_mut().for_each(|item| fill(item, address)),
+            Value::Object(fields) => fields.values_mut().for_each(|item| fill(item, address)),
+            _ => {}
+        }
+    }
+    let mut script = script.to_vec();
+    for step in &mut script {
+        for call in &mut step.tool_calls {
+            fill(&mut call.input, address);
+        }
+        let expectations = step
+            .expect_request_contains
+            .iter_mut()
+            .chain(&mut step.expect_request_excludes);
+        for text in expectations {
+            *text = text.replace("{server}", address);
+        }
+    }
+    script
 }
 
 /// Lets several agents, one after another, draw on one script.

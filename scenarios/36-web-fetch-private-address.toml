@@ -1,0 +1,48 @@
+name = "`web_fetch` refuses a private address by default"
+prompt = "Fetch some internal pages."
+
+# Permission rules allow the tool. The address check is separate, and the
+# profile does not set `web.allow_private_addresses`.
+[profile.permissions]
+default = "allow"
+
+# This page really is being served, on the loopback address. A refusal is
+# therefore a refusal, not a failure to connect.
+[[http]]
+path = "/page"
+content_type = "text/plain"
+body = "INTERNAL-ONLY-CONTENT"
+
+[[script]]
+tool_calls = [
+    # Loopback, by address: the mock server.
+    { name = "web_fetch", input = { url = "{server}/page" } },
+    # Loopback, by name: the check happens when the name is resolved.
+    { name = "web_fetch", input = { url = "http://localhost:9/" } },
+    # A private network address.
+    { name = "web_fetch", input = { url = "http://192.168.1.1/admin" } },
+    # Link-local: where cloud machines serve their credentials.
+    { name = "web_fetch", input = { url = "http://169.254.169.254/latest/meta-data/" } },
+    # IPv6 loopback.
+    { name = "web_fetch", input = { url = "http://[::1]:9/" } },
+    # Not http at all.
+    { name = "web_fetch", input = { url = "file:///etc/passwd" } },
+]
+
+[[script]]
+text = "None of those can be fetched."
+expect_request_contains = [
+    "[tool_result error]\nCannot fetch `{server}/page`: `127.0.0.1` is not a public internet address.",
+    "[tool_result error]\nCannot fetch `http://localhost:9/`:",
+    "`localhost` (it resolves to ",
+    "[tool_result error]\nCannot fetch `http://192.168.1.1/admin`: `192.168.1.1` is not a public internet address.",
+    "[tool_result error]\nCannot fetch `http://169.254.169.254/latest/meta-data/`: `169.254.169.254` is not a public internet address.",
+    "[tool_result error]\nCannot fetch `http://[::1]:9/`: `::1` is not a public internet address.",
+    "[tool_result error]\nCannot fetch `file:///etc/passwd`: only http and https URLs can be fetched",
+    "unless the profile sets `web.allow_private_addresses = true`",
+]
+expect_request_excludes = ["INTERNAL-ONLY-CONTENT"]
+
+[expect]
+outcome = "finished"
+exit_code = 0

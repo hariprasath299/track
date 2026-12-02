@@ -112,7 +112,7 @@ impl Agent {
         );
         Ok(Self {
             provider,
-            tools: crate::tools::from_profile(&profile.tools),
+            tools: crate::tools::from_profile(&profile),
             profile_hash: profile_hash(&profile),
             profile,
             session_id,
@@ -140,7 +140,7 @@ impl Agent {
             prompt_parts(&profile, &self.context.workspace)?;
         self.system_prompt = system_prompt;
         self.project_instructions = project_instructions;
-        self.tools = crate::tools::from_profile(&profile.tools);
+        self.tools = crate::tools::from_profile(&profile);
         self.context.shell = profile.tools.shell.clone();
         self.context.shell_program = profile.tools.shell.shell.program();
         self.context.max_output_bytes = profile.context.tool_output_max_bytes;

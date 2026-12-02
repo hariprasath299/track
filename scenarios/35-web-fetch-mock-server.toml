@@ -1,0 +1,56 @@
+name = "`web_fetch` reads a page from the local mock server"
+prompt = "Read the page."
+
+[profile.permissions]
+default = "allow"
+
+# The mock server is on this machine's loopback address, which web_fetch
+# refuses unless the profile allows it (scenario 36 shows the refusal).
+[profile.web]
+allow_private_addresses = true
+
+# `/old` redirects to `/page`.
+[[http]]
+path = "/old"
+status = 302
+location = "/page"
+
+[[http]]
+path = "/page"
+content_type = "text/html; charset=utf-8"
+body = """
+<html>
+  <head>
+    <title>A test page</title>
+    <style>h1 { color: red; }</style>
+    <script>secretTrackingCode();</script>
+  </head>
+  <body>
+    <h1>Greetings from the mock server</h1>
+    <p>The answer is forty-two.</p>
+  </body>
+</html>
+"""
+
+[[script]]
+tool_calls = [{ name = "web_fetch", input = { url = "{server}/old" } }]
+
+# The redirect was followed, the text came through, and the markup, the
+# style sheet, and the script did not.
+[[script]]
+text = "The page says the answer is forty-two."
+expect_request_contains = [
+    "[tool_result]\nContent of {server}/page:",
+    "Greetings from the mock server",
+    "The answer is forty-two.",
+]
+expect_request_excludes = ["<h1>", "color: red", "secretTrackingCode"]
+
+[expect]
+outcome = "finished"
+exit_code = 0
+events = [
+    "tool_started", "tool_finished", "turn_finished",
+    "text_delta", "turn_finished",
+    "run_finished",
+]
