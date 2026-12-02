@@ -5,11 +5,12 @@ TOML profiles and shell-command hooks. A harness is everything around the
 model: the loop, the tools, the permission rules, the context management, and
 the prompts.
 
-**Status: under construction.** The agent loop, the built-in tools,
-permission rules, layered profiles, hooks, custom tools, and workspace trust
-work, driven by a scripted fake model. There is no TUI and there are no real
-model providers yet. See `PROJECT-STATE.md` for progress and
-`MASTER-PROMPT.md` for the full specification.
+**Status: under construction.** Everything except the full-screen
+interface, the web tools, and real model providers works, driven by a scripted
+fake model: the agent loop, the built-in tools, permission rules, layered
+profiles, hooks, custom tools, workspace trust, saved sessions, context
+compaction, undo checkpoints, and metrics. See `PROJECT-STATE.md` for
+progress and `MASTER-PROMPT.md` for the full specification.
 
 ## Build and try
 
@@ -42,6 +43,25 @@ tack config validate           check it without running anything
 tack profiles list
 tack run "<prompt>" --profile <name>
 ```
+
+## Sessions and metrics
+
+Every run is saved as a session, so it can be continued later:
+
+```
+tack sessions list
+tack run "<prompt>" --resume          continue this folder's latest session
+tack run "<prompt>" --resume=<id>     continue a named one
+```
+
+Each run also adds one line to a metrics log (profile, turns, tool calls,
+tokens, time, outcome), for comparing profiles. `tack run --output json`
+prints that object, and `--output stream-json` prints every event as it
+happens. Sessions and the metrics log live in tack's data folder, which the
+environment variable `TACK_DATA_DIR` can move.
+
+The built-in `plan` profile reads and searches but cannot change anything:
+`tack run --profile plan "<prompt>"`.
 
 ## Safety
 

@@ -1,6 +1,6 @@
 # tack: project state
 
-Last updated: 2026-12-03 by session 1 (Phase 3 gate passed, Phase 4 starting)
+Last updated: 2026-12-03 by session 1 (Phase 4 built locally, waiting on CI)
 
 ## Current phase
 Phase 4: sessions, context, undo, plan mode, metrics
@@ -18,14 +18,23 @@ Phase 4: sessions, context, undo, plan mode, metrics
 - [ ] Phase 9: live API check (optional, only when the owner asks)
 
 ## In progress
-Phase 4 has not been started. Next concrete step: the append-only JSONL
-session transcript in `tack-core` (write, flush per event, load tolerating a
-truncated last line), then `--resume` and scenarios 25 and 26.
+Phase 4 is done locally on Windows. Its gate is waiting on CI. Next concrete
+step: push, check the CI run, fix anything Linux shows, and when green tick
+Phase 4 and start Phase 5 (`web_fetch` first, with the mock HTTP server in
+`tack-testkit`).
+
+Phase 4 items:
+- [x] Sessions: JSONL transcripts, `--resume`, `tack sessions list`
+- [x] Context: token estimate, compaction at the threshold, `Agent::compact` for a manual one
+- [x] Undo checkpoints (`Agent::undo`)
+- [x] Plan mode (`profiles/plan.toml`) and `Agent::set_profile`
+- [x] Metrics: in the final event, in the metrics log, and `--output json | stream-json`
+- [ ] CI green on Windows and Linux for these commits
 
 ## Scenario status
-Passing (Windows and Linux, CI): 1 to 23, 29, 30, 31, 33, 34, 38, 40
+Passing (Windows, local): 1 to 31, 33, 34, 38, 39, 40
 Failing: none
-Not yet written: 24 to 28, 32, 35, 36, 37, 39
+Not yet written: 32, 35, 36, 37
 
 Scenarios 11 and 34 each have a Unix file and a Windows file. One extra file,
 `x1-...`, is not one of the forty (see DECISIONS.md).
@@ -35,7 +44,11 @@ Scenarios 11 and 34 each have a Unix file and a Windows file. One extra file,
 - **Open question for the owner:** an untrusted project's profile can still loosen permissions (for example `default = "allow"`). Section 5.2 only covers hooks and custom tools. See "a gap in the trust model" in DECISIONS.md.
 - Nothing asks the user whether to trust a project yet, and nothing records the answer: that is the TUI's job (Phase 6). Until then only `--trust-project` loads a project's commands.
 - `tack run` has only the scripted provider (real providers arrive in Phase 7). A profile naming a real provider is accepted by `config validate` but `tack run` refuses it.
-- `[web]` settings are parsed but do nothing until Phase 5. `[context]` settings other than `tool_output_max_bytes` do nothing until Phase 4.
+- `[web]` settings are parsed but do nothing until Phase 5.
+- `/compact`, `/undo`, and `/profile` exist as functions of the agent (`compact`, `undo`, `set_profile`) and are tested there. The commands themselves arrive with the TUI (Phase 6), as does `tack --resume` without `run`.
+- Undo checkpoints and approvals "for this session" are kept in memory and are not restored when a session is resumed.
+- Nothing checks yet that API keys stay out of transcripts and logs. No key is read anywhere until Phase 7, which has that test in its gate.
+- Dates and times (system prompt, session ids, `sessions list`) are in UTC.
 - Provider errors are never retried (Phase 7).
 - Ctrl+C in `tack run` is wired to cancellation but has no automated test. Cancellation itself is covered by scenario 34 and a unit test.
 - Killing a process tree on Windows misses a grandchild whose parent has already exited (limit of `taskkill /T`, noted in `process.rs`).

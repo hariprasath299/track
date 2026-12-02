@@ -459,6 +459,132 @@ from a string to a one-item list. One file outside the forty,
 program that can exit with a chosen code, sleep, and echo its input exists on
 every platform, and hooks are run without a shell.
 
+## 2026-12-03: what a session file holds (Phase 4)
+
+**Decision:** a transcript is JSON lines with four kinds of entry:
+`session_started` (id, workspace, profile, start time), `message` (one
+conversation message), `compaction` (how many leading messages were replaced,
+and the summary), and `todos` (the task list after it changed). Loading
+replays them in order. Not saved, and so not restored: which files the model
+has read (it must read a file again before editing it), undo checkpoints, and
+approvals given "for this session". The events a front end sees are not
+written to the transcript.
+
+**Reason:** these four are what is needed to rebuild the conversation that is
+sent to the model. Requiring a fresh read after a resume is the safe side of
+the `edit` rule, since files may have changed between processes.
+
+## 2026-12-03: damaged session files (Phase 4)
+
+**Decision:** an incomplete *last* line is ignored with a warning, as section
+5.7 asks. When such a session is resumed, the incomplete line is cut off the
+file before anything is appended. A line that cannot be parsed anywhere else
+is an error and the session does not load. If the file ends with the model
+asking for tools and no results, resuming adds (and records) an error result
+for each, saying the session ended before the tool finished.
+
+**Reason:** appending after a half-written line would glue two entries into
+one bad line in the middle of the file. Skipping a bad middle line could
+separate a tool request from its result, which providers reject. Cutting the
+half line is the one place tack shortens a transcript.
+
+## 2026-12-03: where sessions and metrics are stored (Phase 4)
+
+**Decision:** tack's data folder is the platform's data directory plus
+`tack`, or the folder named by the environment variable `TACK_DATA_DIR`.
+Sessions are in `sessions/<key>/<id>.jsonl`, where `<key>` is the first 16
+hexadecimal digits of the SHA-256 of the workspace path. A session id is the
+UTC start time plus the process id, for example `20261203-014852-1a2c`, so
+ids sort by age. The metrics log is `metrics.jsonl` in the data folder.
+
+**Reason:** "grouped by workspace" needs a folder name, and a path cannot be
+one. A readable, sortable id needs no extra crate.
+
+## 2026-12-03: compaction details (Phase 4)
+
+**Decision:**
+- The size is checked before every model call. Before the provider has
+  reported usage it is (system prompt + conversation) characters / 4.
+  Afterwards it is the last reply's reported input plus output tokens, plus
+  characters / 4 of the messages added since.
+- The conversation is cut just before a reply from the model, so that the
+  last `keep_recent_turns` replies and everything after them are kept. A cut
+  there can never fall between a tool request and its result. If there are
+  not more replies than `keep_recent_turns`, nothing is compacted, even over
+  the threshold.
+- The older messages are written out as plain text and sent in one request
+  with no tools and a fixed summarising prompt. The reply replaces them as a
+  user message starting `[Summary of the earlier part of this conversation]`.
+- The system prompt, the project instructions, and the task list are not in
+  the conversation at all: they are rebuilt into the system prompt for every
+  request, so compaction cannot drop them. The task list was added to the
+  system prompt for this reason.
+- The summary call is not a turn (`max_turns` and the `turns` metric ignore
+  it) and its tokens are not added to the metrics. If it fails, the run ends
+  with an error.
+
+**Reason:** section 5.6 states the goals and leaves the mechanics open.
+Sending the old turns as text avoids provider rules about tool blocks in a
+request that defines no tools.
+
+## 2026-12-03: undo details (Phase 4)
+
+**Decision:** checkpoints are kept in memory, grouped by user input. Before
+`write` or `edit` runs, the file's content (or its absence) is saved, once
+per file per group. An undo restores the newest group that changed any file,
+skipping groups that changed none. It does not change the conversation: the
+model finds out when it next reads or edits the file. A tool declares what it
+changes through `Tool::effects`; the shell tool and custom tools declare
+"untracked", which the undo report passes on so a front end can say that
+those effects were not undone.
+
+**Reason:** section 5.8 asks for file restoration only. Leaving the
+conversation alone keeps the transcript append-only.
+
+## 2026-12-03: plan mode and switching profiles (Phase 4)
+
+**Decision:** `profiles/plan.toml` extends `default`, denies `write`, `edit`,
+and `shell` by rule, and appends a paragraph to the prompt. The three tools
+stay in the list the model sees. `Agent::set_profile` swaps the profile
+between runs, keeping the conversation and forgetting approvals given "for
+this session".
+
+**Reason:** section 5.9 says the tools are denied, and that no special code
+path is needed. Approvals were given under the old profile's rules.
+
+## 2026-12-03: metrics details (Phase 4)
+
+**Decision:** the agent counts its own events and puts the result in the
+final `RunFinished` event. The front end appends it to the metrics log.
+`tool_calls` counts every call the model asked for, whether or not it ran.
+`tack run --output json` prints the same object with one more field, `text`,
+holding the model's text. `--output stream-json` prints every event as a JSON
+line and nothing on standard error.
+
+**Reason:** counting from the events a front end receives means the numbers
+cannot disagree with what was shown. Without `text`, JSON mode would have no
+way to return the answer.
+
+## 2026-12-03: `--resume` takes its id with an equals sign (Phase 4)
+
+**Decision:** `tack run "prompt" --resume` resumes the latest session and
+`--resume=ID` a named one. `--resume ID` (with a space) is not accepted.
+
+**Reason:** the id is optional, and the prompt is a bare argument. With a
+space, `tack run --resume "fix the bug"` would take the prompt as the id.
+
+## 2026-12-03: scenario runner changes (Phase 4)
+
+**Decision:** every scenario run is now saved to a session file. New keys:
+`resume_prompt` (run again in a new agent that resumes the session),
+`transcript` (an earlier session's file to resume), `undo`, `flags.profile`,
+and `expect.metrics`. Script steps gained `expect_request_excludes`. Scenario
+17 expected the hook input to contain `"session_id":"scenario"`, a constant
+of the old runner; it now expects `"session_id":"2`, the start of a real id.
+
+**Reason:** scenarios 24 to 28 and 39 need them. Proving that compaction
+removed the old turns needs a way to say what a request must not contain.
+
 ## Dependency log
 
 Versions checked on crates.io on the date given.
