@@ -1,0 +1,7 @@
+# A two-step script: an unknown tool call, then a text answer.
+[[script]]
+text = "Let me check."
+tool_calls = [{ name = "echo", input = { text = "hi" } }]
+
+[[script]]
+text = "Hello from the script."
