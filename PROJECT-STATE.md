@@ -1,9 +1,12 @@
 # tack: project state
 
-Last updated: 2026-12-03 by session 1 (Phase 8 built locally, waiting on CI)
+Last updated: 2026-12-03 by session 1 (Phase 8 gate passed: the build is complete, tagged v0.1.0)
 
 ## Current phase
-Phase 8: hardening and documentation
+Complete. Phases 0 to 8 are done and `v0.1.0` is tagged.
+
+Phase 9 (the live API check) is optional and has NOT been started. Do not
+start it unless the owner asks.
 
 ## Phase checklist
 - [x] Phase 0: scaffold and CI
@@ -14,23 +17,20 @@ Phase 8: hardening and documentation
 - [x] Phase 5: web tools
 - [x] Phase 6: TUI
 - [x] Phase 7: provider adapters against the mock server
-- [ ] Phase 8: hardening and documentation
+- [x] Phase 8: hardening and documentation
 - [ ] Phase 9: live API check (optional, only when the owner asks)
 
 ## In progress
-Phase 8 is done locally on Windows. Its gate is waiting on CI. Next concrete
-step: push and check the CI run, which now also builds the release binary on
-all three systems. When green: tick Phase 8, commit, tag `v0.1.0` with
-`RELEASE-NOTES.md` as its message, and push the tag.
+Nothing. The build is complete as section 8 of MASTER-PROMPT.md defines it:
+the agent works end to end with scripted model responses. It has not been
+proven with a real model.
 
-Phase 8 items:
-- [x] README: what tack is, install, quickstart with the scripted provider, connecting a real provider, the shell warning, the "unverified" notice
-- [x] `docs/PROFILES.md` and `docs/HOOKS.md` (three worked examples)
-- [x] `docs/ARCHITECTURE.md` and `docs/CODE-TOUR.md`
-- [x] Review of every `unwrap`, every error message a user can see, every skipped test (see "what the Phase 8 review changed" in DECISIONS.md)
-- [x] Release build added to CI for Windows, Linux, and macOS
-- [ ] CI green
-- [ ] Tag `v0.1.0`
+If work continues, the candidates are, in the order a user would hit them:
+1. The owner tries the interface in a real terminal (the README quickstart).
+   That loop has never run under a test.
+2. Phase 9, when the owner asks: a live API check with a low-cost model,
+   replacing the documentation-based fixtures with recorded streams.
+3. The owner's decision on the trust question under "Known gaps".
 
 ## Scenario status
 Passing (Windows and Linux, CI): 1 to 40
@@ -82,22 +82,27 @@ Scenarios 11 and 34 each have a Unix file and a Windows file. One extra file,
 - No GitHub release object exists for `v0.1.0`, only the tag. Creating one needs an authenticated client.
 
 ## Last gate result
-Phase 7, 2026-12-03. Passed:
-- every adapter case of section 5.13 for both adapters (`crates/tack-testkit/tests/provider_adapters.rs`, 13 tests);
-- scenario 32;
-- the key test (`crates/tack-cli/tests/keys.rs`).
+Phase 8, 2026-12-03. Passed. This is the final gate.
+- The full scenario suite (1 to 40) and all other tests pass in CI on Windows and Linux.
+- The macOS build passes, debug and release.
+- The release binary builds and answers `--version` on all three systems.
+- "Known gaps" above was rewritten for this gate.
+- Tagged `v0.1.0`. The tag's message is `RELEASE-NOTES.md`, which states that the build is complete and that live API behaviour is unverified.
 
 Local (Windows 11, Rust 1.100.1):
 - `cargo fmt --all --check`: clean
 - `cargo clippy --workspace --all-targets -- -D warnings`: clean
-- `cargo test --workspace`: 121 passed, 0 failed, 0 ignored
+- `cargo test --workspace`: 122 passed, 0 failed, 0 ignored
 
-CI, commit 305352d: https://github.com/hariprasath299/track/actions/runs/46934082312
-- `test (windows-latest)`: success
-- `test (ubuntu-latest)`: success
-- `build-macos`: success
+CI, commit 12ec24c: https://github.com/hariprasath299/track/actions/runs/46934702843
+- `test (windows-latest)`: success (format, clippy, tests, release build)
+- `test (ubuntu-latest)`: success (format, clippy, tests, release build)
+- `build-macos`: success (debug build, release build)
+
+The tagged commit is the one after 12ec24c. It changes only this file.
 
 Earlier gates:
+- Phase 7, 2026-12-03, commit 305352d: https://github.com/hariprasath299/track/actions/runs/46934082312 (all three jobs green)
 - Phase 6, 2026-12-03, commit 8dd886b: https://github.com/hariprasath299/track/actions/runs/46932645041 (all three jobs green)
 - Phase 5, 2026-12-03, commit 2a732e9: https://github.com/hariprasath299/track/actions/runs/46925672794 (all three jobs green)
 - Phase 4, 2026-12-03, commit 3b34a81: https://github.com/hariprasath299/track/actions/runs/46922545117 (all three jobs green)
