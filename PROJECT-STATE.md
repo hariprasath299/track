@@ -1,15 +1,15 @@
 # tack: project state
 
-Last updated: 2026-12-03 by session 1 (Phase 3 built locally, waiting on CI)
+Last updated: 2026-12-03 by session 1 (Phase 3 gate passed, Phase 4 starting)
 
 ## Current phase
-Phase 3: profiles, hooks, custom tools, trust
+Phase 4: sessions, context, undo, plan mode, metrics
 
 ## Phase checklist
 - [x] Phase 0: scaffold and CI
 - [x] Phase 1: agent loop with the scripted model
 - [x] Phase 2: tools and permissions
-- [ ] Phase 3: profiles, hooks, custom tools, trust
+- [x] Phase 3: profiles, hooks, custom tools, trust
 - [ ] Phase 4: sessions, context, undo, plan mode, metrics
 - [ ] Phase 5: web tools
 - [ ] Phase 6: TUI
@@ -18,22 +18,12 @@ Phase 3: profiles, hooks, custom tools, trust
 - [ ] Phase 9: live API check (optional, only when the owner asks)
 
 ## In progress
-Phase 3 is done locally on Windows. Its gate is waiting on CI. Next concrete
-step: push, check the CI run, fix anything Linux shows, and when green tick
-Phase 3 and start Phase 4 (session transcripts first).
-
-Phase 3 items:
-- [x] Layered loading (built-in, user, project, flags), `extends`, validation
-- [x] `tack config show [--origin]`, `tack config validate`, `tack init`, `tack profiles list`
-- [x] Four hook points
-- [x] Custom tools
-- [x] Workspace trust (headless: `--trust-project` or the trust store)
-- [x] `AGENTS.md` loading
-- [x] Built-in `default` profile (`profiles/default.toml`)
-- [ ] CI green on Windows and Linux for these commits
+Phase 4 has not been started. Next concrete step: the append-only JSONL
+session transcript in `tack-core` (write, flush per event, load tolerating a
+truncated last line), then `--resume` and scenarios 25 and 26.
 
 ## Scenario status
-Passing (Windows, local): 1 to 23, 29, 30, 31, 33, 34, 38, 40
+Passing (Windows and Linux, CI): 1 to 23, 29, 30, 31, 33, 34, 38, 40
 Failing: none
 Not yet written: 24 to 28, 32, 35, 36, 37, 39
 
@@ -56,19 +46,20 @@ Scenarios 11 and 34 each have a Unix file and a Windows file. One extra file,
 - Local Linux check: `cargo clippy --workspace --all-targets --target x86_64-unknown-linux-gnu -- -D warnings` (needs `rustup target add x86_64-unknown-linux-gnu`). It lints the Unix code paths without running them.
 
 ## Last gate result
-Phase 2, 2026-12-03. Passed: scenarios 2 to 15, 34, 40 (and 1, 29, 30, 31, 33 still pass).
+Phase 3, 2026-12-03. Passed: scenarios 16 to 23 and 38 (and all earlier ones still pass).
 
 Local (Windows 11, Rust 1.100.1):
 - `cargo fmt --all --check`: clean
 - `cargo clippy --workspace --all-targets -- -D warnings`: clean (also clean for `--target x86_64-unknown-linux-gnu`)
-- `cargo test --workspace`: 32 passed, 0 failed, 0 ignored
-- `cargo test -p tack-testkit -- --nocapture`: 21 scenario files pass, 2 are the Unix variants of 11 and 34
+- `cargo test --workspace`: 48 passed, 0 failed, 0 ignored
+- `cargo test -p tack-testkit -- --nocapture`: 31 scenario files pass, 2 are the Unix variants of 11 and 34
 
-CI, commit 090eac6: https://github.com/hariprasath299/track/actions/runs/46915037278
+CI, commit ee22c8f: https://github.com/hariprasath299/track/actions/runs/46919507706
 - `test (windows-latest)`: success
-- `test (ubuntu-latest)`: success (first run of the Unix variants of scenarios 11 and 34)
+- `test (ubuntu-latest)`: success
 - `build-macos`: success
 
 Earlier gates:
+- Phase 2, 2026-12-03, commit 090eac6: https://github.com/hariprasath299/track/actions/runs/46915037278 (all three jobs green)
 - Phase 1, 2026-12-03, commit 0878255: https://github.com/hariprasath299/track/actions/runs/46910843713 (all three jobs green)
 - Phase 0, 2026-12-03, commit fa79623: https://github.com/hariprasath299/track/actions/runs/46908449948 (all three jobs green)
