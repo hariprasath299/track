@@ -1,9 +1,9 @@
 # tack: project state
 
-Last updated: 2026-12-03 by session 1 (Phase 6 built locally, waiting on CI)
+Last updated: 2026-12-03 by session 1 (Phase 6 gate passed, Phase 7 starting)
 
 ## Current phase
-Phase 6: TUI
+Phase 7: real provider adapters against the mock server
 
 ## Phase checklist
 - [x] Phase 0: scaffold and CI
@@ -12,32 +12,16 @@ Phase 6: TUI
 - [x] Phase 3: profiles, hooks, custom tools, trust
 - [x] Phase 4: sessions, context, undo, plan mode, metrics
 - [x] Phase 5: web tools
-- [ ] Phase 6: TUI
+- [x] Phase 6: TUI
 - [ ] Phase 7: provider adapters against the mock server
 - [ ] Phase 8: hardening and documentation
 - [ ] Phase 9: live API check (optional, only when the owner asks)
 
 ## In progress
-Phase 6 is done locally on Windows. Its gate is waiting on CI. Next concrete
-step: push and check the CI run (poll the API no more than once a minute).
-When green, tick Phase 6 and start Phase 7: read the current Anthropic
-Messages and OpenAI Chat Completions streaming docs, record the URLs and the
-date, and extend the mock server to serve event streams.
-
-Phase 6 items:
-- [x] State, pure update function, and rendering from state (`tack-tui`)
-- [x] Transcript, tool cards, diff view, permission dialog, trust dialog, task panel, status bar
-- [x] Slash commands: /help, /profile, /compact, /undo, /sessions, /config, /clear, /quit
-- [x] Ctrl+C cancels then quits; narrow terminals; nothing relies on colour alone
-- [x] `tack` starts the interface; `tack --resume[=id]`
-- [x] Snapshot tests for every item in the gate, and one end-to-end session
-- [ ] CI green on Windows and Linux for these commits
-
-Gate snapshots (`crates/tack-tui/tests/snapshots/`): transcript; tool-cards-collapsed
-and -expanded; diff; permission-dialog-command and -diff; task-panel and
--hidden; narrow-terminal and -no-dialog; slash-help, -clear, -profile,
--compact, -undo, -sessions, -config (`/quit` is asserted, not drawn);
-trust-dialog; session-1 to session-4 (the end-to-end test).
+Phase 7 has not been started. Next concrete step: read the current Anthropic
+Messages and OpenAI Chat Completions documentation for streaming and tool
+use, record the URLs and the date in DECISIONS.md, then extend the mock
+server so it can serve an event stream (including one cut off part-way).
 
 ## Scenario status
 Passing (Windows and Linux, CI): 1 to 31, 33 to 40
@@ -70,20 +54,28 @@ Scenarios 11 and 34 each have a Unix file and a Windows file. One extra file,
 - The local Linux lint from Windows (`cargo clippy --target x86_64-unknown-linux-gnu`) stopped working in Phase 5, because the OpenSSL bindings cannot be built for Linux on Windows. The Unix code paths are now checked only by CI.
 
 ## Last gate result
-Phase 5, 2026-12-03. Passed: scenarios 35 to 37 (and all earlier ones still pass).
+Phase 6, 2026-12-03. Passed: snapshot tests for the transcript, a tool card,
+a diff, the permission dialog, the task panel, a narrow terminal, and each
+slash command, plus the end-to-end session test. All scenarios still pass.
+
+Snapshots (`crates/tack-tui/tests/snapshots/`): transcript;
+tool-cards-collapsed and -expanded; diff; permission-dialog-command and
+-diff; trust-dialog; task-panel and -hidden; narrow-terminal and -no-dialog;
+slash-help, -clear, -profile, -compact, -undo, -sessions, -config (`/quit`
+is asserted, not drawn); session-1 to session-4 (the end-to-end test).
 
 Local (Windows 11, Rust 1.100.1):
 - `cargo fmt --all --check`: clean
 - `cargo clippy --workspace --all-targets -- -D warnings`: clean
-- `cargo test --workspace`: 68 passed, 0 failed, 0 ignored
-- `cargo test -p tack-testkit -- --nocapture`: 40 scenario files pass, 2 are the Unix variants of 11 and 34
+- `cargo test --workspace`: 91 passed, 0 failed, 0 ignored
 
-CI, commit 2a732e9: https://github.com/hariprasath299/track/actions/runs/46925672794
+CI, commit 8dd886b: https://github.com/hariprasath299/track/actions/runs/46932645041
 - `test (windows-latest)`: success
-- `test (ubuntu-latest)`: success (the first Linux build with the HTTP client; the runner already had OpenSSL's development files)
+- `test (ubuntu-latest)`: success
 - `build-macos`: success
 
 Earlier gates:
+- Phase 5, 2026-12-03, commit 2a732e9: https://github.com/hariprasath299/track/actions/runs/46925672794 (all three jobs green)
 - Phase 4, 2026-12-03, commit 3b34a81: https://github.com/hariprasath299/track/actions/runs/46922545117 (all three jobs green)
 - Phase 3, 2026-12-03, commit ee22c8f: https://github.com/hariprasath299/track/actions/runs/46919507706 (all three jobs green)
 - Phase 2, 2026-12-03, commit 090eac6: https://github.com/hariprasath299/track/actions/runs/46915037278 (all three jobs green)
