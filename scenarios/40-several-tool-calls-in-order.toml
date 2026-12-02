@@ -1,0 +1,36 @@
+name = "Several tool calls in one model reply run in order"
+prompt = "Create log.txt, fix it, and show it."
+
+[profile.permissions]
+default = "allow"
+
+# Each call depends on the one before: the edit needs the file the write
+# created, and the read shows what the edit produced.
+[[script]]
+tool_calls = [
+    { name = "write", input = { path = "log.txt", content = "one\n" } },
+    { name = "edit", input = { path = "log.txt", old_string = "one", new_string = "two" } },
+    { name = "read", input = { path = "log.txt" } },
+]
+
+[[script]]
+text = "Done."
+expect_request_contains = [
+    "[tool_result]\nCreated `log.txt` (4 bytes).\n[tool_result]\nEdited `log.txt`: replaced 1 place.\n[tool_result]\n     1\ttwo\n",
+]
+
+[expect]
+outcome = "finished"
+exit_code = 0
+events = [
+    "tool_started", "tool_finished",
+    "tool_started", "tool_finished",
+    "tool_started", "tool_finished",
+    "turn_finished",
+    "text_delta", "turn_finished",
+    "run_finished",
+]
+
+[[expect.files]]
+path = "log.txt"
+content = "two\n"

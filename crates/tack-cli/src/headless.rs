@@ -2,7 +2,8 @@
 //!
 //! This module exists as the second front end beside the TUI. It shows how
 //! little a front end needs: build an agent, hand it something that receives
-//! events, and turn the outcome into an exit code.
+//! events and answers permission requests, and turn the outcome into an exit
+//! code.
 //!
 //! The model's text goes to stdout. Everything else (tool activity, errors)
 //! goes to stderr, so stdout can be piped.
@@ -12,8 +13,12 @@ use std::io::Write as _;
 use anyhow::{Context as _, bail};
 use tack_core::agent::{Agent, AgentConfig};
 use tack_core::cancel::CancelToken;
-use tack_core::event::{AgentEvent, Frontend, Outcome};
-use tack_core::tool::ToolRegistry;
+use tack_core::event::{
+    AgentEvent, Frontend, Outcome, PermissionReply, PermissionRequest, ToolStatus,
+};
+use tack_core::permission::{Action, Permissions, Rule};
+use tack_core::tool::BoxFuture;
+use tack_core::workspace::Workspace;
 use tack_providers::scripted::{ScriptedProvider, load_script};
 
 use crate::RunArgs;
@@ -30,19 +35,26 @@ pub async fn run(args: RunArgs) -> anyhow::Result<u8> {
     };
     let steps = load_script(script).context("cannot start the scripted provider")?;
 
-    let mut config = AgentConfig::default();
+    let current_dir = std::env::current_dir().context("cannot find the current folder")?;
+    let workspace = Workspace::new(current_dir)?;
+
+    let mut config = AgentConfig {
+        permissions: default_permissions(),
+        ..AgentConfig::default()
+    };
     if let Some(max_turns) = args.max_turns {
         config.max_turns = max_turns;
     }
-    // No tools yet: the real ones arrive in Phase 2.
     let mut agent = Agent::new(
         Box::new(ScriptedProvider::new(steps)),
-        ToolRegistry::new(),
+        tack_core::tools::builtin(),
         config,
+        workspace,
     );
 
     // Ctrl+C cancels the run instead of killing the process, so the run ends
-    // with the "cancelled" outcome and its exit code.
+    // with the "cancelled" outcome and its exit code, and a running command
+    // is killed along with everything it started.
     let cancel = CancelToken::new();
     let on_ctrl_c = cancel.clone();
     tokio::spawn(async move {
@@ -54,6 +66,22 @@ pub async fn run(args: RunArgs) -> anyhow::Result<u8> {
     let mut frontend = TextFrontend::default();
     let outcome = agent.run(&args.prompt, &mut frontend, &cancel).await;
     Ok(outcome.exit_code())
+}
+
+/// The permissions used until profiles exist (Phase 3): tools that only look
+/// are allowed, and everything else must be asked about, which headless mode
+/// answers with "deny".
+fn default_permissions() -> Permissions {
+    let allow = |tool: &str| Rule {
+        tool: tool.to_string(),
+        action: Action::Allow,
+        path: None,
+        command: None,
+    };
+    Permissions {
+        default: Action::Ask,
+        rules: ["read", "glob", "grep", "todo"].map(allow).into(),
+    }
 }
 
 /// Prints events as plain text.
@@ -87,12 +115,24 @@ impl Frontend for TextFrontend {
                 self.end_line();
                 eprintln!("[tool] {name} {input}");
             }
+            AgentEvent::PermissionRequested { name, .. } => {
+                eprintln!("[permission] {name} needs approval, and headless mode cannot ask");
+            }
             AgentEvent::ToolFinished {
                 name,
+                status,
                 content,
                 is_error: true,
                 ..
-            } => eprintln!("[tool] {name} failed: {content}"),
+            } => {
+                let what = match status {
+                    ToolStatus::Ran => "failed",
+                    ToolStatus::Invalid => "was called wrongly",
+                    ToolStatus::Denied => "was denied",
+                    ToolStatus::Cancelled => "was cancelled",
+                };
+                eprintln!("[tool] {name} {what}: {content}");
+            }
             AgentEvent::ToolFinished { .. } => {}
             AgentEvent::TurnFinished { .. } => self.end_line(),
             AgentEvent::RunFinished { outcome } => {
@@ -107,5 +147,13 @@ impl Frontend for TextFrontend {
                 }
             }
         }
+    }
+
+    /// Headless mode has nobody to ask, so every request is denied.
+    fn ask_permission<'a>(
+        &'a mut self,
+        _request: &'a PermissionRequest,
+    ) -> BoxFuture<'a, PermissionReply> {
+        Box::pin(async { PermissionReply::Deny })
     }
 }

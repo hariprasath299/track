@@ -7,14 +7,20 @@
 //!
 //! A *turn* is one model call plus the tools that reply asked for.
 
+use std::collections::HashSet;
+
 use serde_json::{Value, json};
 
 use crate::cancel::CancelToken;
+use crate::environment::environment_block;
 use crate::event::{AgentEvent, Frontend, Outcome};
 use crate::message::{ContentBlock, Message, Role};
 use crate::model::{ModelEvent, ModelRequest, ModelSettings, Provider, StopReason, Usage};
-use crate::pipeline::{self, ToolCall};
-use crate::tool::ToolRegistry;
+use crate::permission::Permissions;
+use crate::pipeline::ToolCall;
+use crate::tool::{ToolContext, ToolRegistry};
+use crate::tools::shell::ShellSettings;
+use crate::workspace::Workspace;
 
 /// The system prompt used when a profile does not supply one.
 pub const DEFAULT_SYSTEM_PROMPT: &str = "You are tack, a coding agent working in the user's \
@@ -30,6 +36,12 @@ pub struct AgentConfig {
     pub max_turns: u32,
     /// Which model to call, and its limits.
     pub model: ModelSettings,
+    /// Which tool calls may run, need approval, or are refused.
+    pub permissions: Permissions,
+    /// Settings of the shell tool.
+    pub shell: ShellSettings,
+    /// The size limit for one tool's output, in bytes.
+    pub tool_output_max_bytes: usize,
 }
 
 impl Default for AgentConfig {
@@ -38,6 +50,9 @@ impl Default for AgentConfig {
             system_prompt: DEFAULT_SYSTEM_PROMPT.to_string(),
             max_turns: 50,
             model: ModelSettings::default(),
+            permissions: Permissions::default(),
+            shell: ShellSettings::default(),
+            tool_output_max_bytes: 30_000,
         }
     }
 }
@@ -45,20 +60,42 @@ impl Default for AgentConfig {
 /// A conversation with a model, and the means to continue it.
 pub struct Agent {
     provider: Box<dyn Provider>,
-    tools: ToolRegistry,
-    config: AgentConfig,
+    pub(crate) tools: ToolRegistry,
+    pub(crate) config: AgentConfig,
     messages: Vec<Message>,
+    /// What tools share: the workspace and their session state.
+    pub(crate) context: ToolContext,
+    /// Calls the user approved "for this session" (see
+    /// [`crate::permission::session_key`]).
+    pub(crate) session_grants: HashSet<String>,
 }
 
 impl Agent {
-    /// An agent with an empty conversation.
-    pub fn new(provider: Box<dyn Provider>, tools: ToolRegistry, config: AgentConfig) -> Self {
+    /// An agent with an empty conversation, working in `workspace`.
+    pub fn new(
+        provider: Box<dyn Provider>,
+        tools: ToolRegistry,
+        config: AgentConfig,
+        workspace: Workspace,
+    ) -> Self {
+        let context = ToolContext::new(
+            workspace,
+            config.shell.clone(),
+            config.tool_output_max_bytes,
+        );
         Self {
             provider,
             tools,
             config,
             messages: Vec::new(),
+            context,
+            session_grants: HashSet::new(),
         }
+    }
+
+    /// What tools share: the workspace, the task list, and the files seen.
+    pub fn context(&self) -> &ToolContext {
+        &self.context
     }
 
     /// The conversation so far.
@@ -116,10 +153,11 @@ impl Agent {
                     name: call.name.clone(),
                     input: call.input.clone(),
                 });
-                let output = pipeline::run_tool_call(&self.tools, call, cancel).await;
+                let (status, output) = self.handle_tool_call(call, frontend, cancel).await;
                 frontend.on_event(&AgentEvent::ToolFinished {
                     id: call.id.clone(),
                     name: call.name.clone(),
+                    status,
                     content: output.content.clone(),
                     is_error: output.is_error,
                 });
@@ -155,8 +193,9 @@ impl Agent {
         frontend: &mut dyn Frontend,
         cancel: &CancelToken,
     ) -> Result<Reply, Outcome> {
+        let environment = environment_block(&self.context.workspace, self.context.shell_program);
         let mut stream = self.provider.stream(ModelRequest {
-            system: self.config.system_prompt.clone(),
+            system: format!("{}\n\n{environment}", self.config.system_prompt),
             messages: self.messages.clone(),
             tools: self.tools.definitions(),
             settings: self.config.model.clone(),
@@ -286,7 +325,9 @@ mod tests {
     use tokio::sync::mpsc;
 
     use super::*;
+    use crate::event::{PermissionReply, PermissionRequest};
     use crate::model::ModelStream;
+    use crate::tool::BoxFuture;
 
     /// Replays fixed replies. When they run out, the next call never answers.
     struct Canned(Mutex<VecDeque<Vec<ModelEvent>>>);
@@ -325,15 +366,31 @@ mod tests {
         fn on_event(&mut self, event: &AgentEvent) {
             self.0.push(event.clone());
         }
+
+        fn ask_permission<'a>(
+            &'a mut self,
+            _request: &'a PermissionRequest,
+        ) -> BoxFuture<'a, PermissionReply> {
+            Box::pin(async { PermissionReply::Deny })
+        }
+    }
+
+    /// An agent with no tools, in a temporary workspace.
+    fn agent(replies: Vec<Vec<ModelEvent>>) -> (Agent, tempfile::TempDir) {
+        let dir = tempfile::tempdir().unwrap();
+        let workspace = Workspace::new(dir.path()).unwrap();
+        let agent = Agent::new(
+            Canned::new(replies),
+            ToolRegistry::new(),
+            AgentConfig::default(),
+            workspace,
+        );
+        (agent, dir)
     }
 
     #[tokio::test]
     async fn cancelling_while_the_model_is_silent_ends_the_run() {
-        let mut agent = Agent::new(
-            Canned::new(vec![]),
-            ToolRegistry::new(),
-            AgentConfig::default(),
-        );
+        let (mut agent, _dir) = agent(vec![]);
         let cancel = CancelToken::new();
         let canceller = cancel.clone();
         tokio::spawn(async move { canceller.cancel() });
@@ -353,28 +410,24 @@ mod tests {
     #[tokio::test]
     async fn tool_input_that_is_not_json_becomes_an_error_result() {
         let id = "call_1".to_string();
-        let mut agent = Agent::new(
-            Canned::new(vec![
-                vec![
-                    ModelEvent::ToolUseStart {
-                        id: id.clone(),
-                        name: "anything".to_string(),
-                    },
-                    ModelEvent::ToolInputDelta {
-                        id: id.clone(),
-                        json: "{\"text\": ".to_string(),
-                    },
-                    ModelEvent::ToolUseEnd { id: id.clone() },
-                    ModelEvent::Stop(StopReason::ToolUse),
-                ],
-                vec![
-                    ModelEvent::TextDelta("Sorry.".to_string()),
-                    ModelEvent::Stop(StopReason::EndTurn),
-                ],
-            ]),
-            ToolRegistry::new(),
-            AgentConfig::default(),
-        );
+        let (mut agent, _dir) = agent(vec![
+            vec![
+                ModelEvent::ToolUseStart {
+                    id: id.clone(),
+                    name: "anything".to_string(),
+                },
+                ModelEvent::ToolInputDelta {
+                    id: id.clone(),
+                    json: "{\"text\": ".to_string(),
+                },
+                ModelEvent::ToolUseEnd { id: id.clone() },
+                ModelEvent::Stop(StopReason::ToolUse),
+            ],
+            vec![
+                ModelEvent::TextDelta("Sorry.".to_string()),
+                ModelEvent::Stop(StopReason::EndTurn),
+            ],
+        ]);
 
         let mut frontend = Recorder::default();
         let outcome = agent.run("hello", &mut frontend, &CancelToken::new()).await;

@@ -8,6 +8,7 @@ use serde::Serialize;
 use serde_json::Value;
 
 use crate::model::{StopReason, Usage};
+use crate::tool::BoxFuture;
 
 /// Something that happened during a run, for a front end to render or log.
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -27,12 +28,24 @@ pub enum AgentEvent {
         /// The input the model gave.
         input: Value,
     },
+    /// A tool call needs the user's approval. The front end is asked through
+    /// [`Frontend::ask_permission`] straight after this event.
+    PermissionRequested {
+        /// Identifier of the call.
+        id: String,
+        /// Name of the tool.
+        name: String,
+        /// The input the model gave.
+        input: Value,
+    },
     /// A tool call was handled. `content` is what the model will be told.
     ToolFinished {
         /// Identifier of the call.
         id: String,
         /// Name of the tool.
         name: String,
+        /// How far through the pipeline the call got.
+        status: ToolStatus,
         /// The tool's output, or the reason it did not run.
         content: String,
         /// True when the content describes a failure.
@@ -53,6 +66,20 @@ pub enum AgentEvent {
         #[serde(flatten)]
         outcome: Outcome,
     },
+}
+
+/// How far a tool call got through the pipeline.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ToolStatus {
+    /// The tool ran. Whether it succeeded is in `is_error`.
+    Ran,
+    /// The call named an unknown tool or its input was invalid.
+    Invalid,
+    /// A permission rule or the user refused the call.
+    Denied,
+    /// The user cancelled before the tool finished.
+    Cancelled,
 }
 
 /// How a run ended. Each variant is a distinct headless exit code.
@@ -94,9 +121,38 @@ impl Outcome {
     }
 }
 
+/// A tool call waiting for the user's approval.
+#[derive(Debug, Clone, PartialEq)]
+pub struct PermissionRequest {
+    /// Name of the tool.
+    pub tool: String,
+    /// The input the model gave: for example the command to run, or the path
+    /// and text of an edit.
+    pub input: Value,
+}
+
+/// The user's answer to a [`PermissionRequest`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PermissionReply {
+    /// Run this call.
+    AllowOnce,
+    /// Run this call, and do not ask again in this session for the same tool
+    /// (for the shell, the same command).
+    AllowSession,
+    /// Do not run it.
+    Deny,
+}
+
 /// The receiving side of a run: whatever shows the agent's work to a person
 /// or records it.
 pub trait Frontend: Send {
     /// Called for every event, in order.
     fn on_event(&mut self, event: &AgentEvent);
+
+    /// Asks whether a tool call may run. A front end with nobody to ask, such
+    /// as headless mode, answers [`PermissionReply::Deny`].
+    fn ask_permission<'a>(
+        &'a mut self,
+        request: &'a PermissionRequest,
+    ) -> BoxFuture<'a, PermissionReply>;
 }

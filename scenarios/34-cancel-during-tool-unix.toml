@@ -1,0 +1,24 @@
+name = "Cancellation during a running tool kills the tool and ends the turn (unix)"
+prompt = "Run the slow command."
+platform = "unix"
+cancel_after_ms = 1000
+
+[profile.permissions]
+default = "allow"
+
+# bash starts `sh`, which sleeps and then writes late.txt. The trailing
+# `echo done` stops bash from replacing itself with `sh`, so `sh` is a real child.
+# The user cancels after one second. The file's absence proves the command
+# and its child were killed. The second step must never be reached.
+[[script]]
+tool_calls = [{ name = "shell", input = { command = "sh -c 'sleep 3; echo late > late.txt'; echo done" } }]
+
+[[script]]
+error = "the model was called again after the cancellation"
+
+[expect]
+outcome = "cancelled"
+exit_code = 3
+events = ["tool_started", "tool_finished", "turn_finished", "run_finished"]
+absent = ["late.txt"]
+settle_ms = 4000

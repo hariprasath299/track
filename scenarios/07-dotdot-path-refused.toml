@@ -1,0 +1,30 @@
+name = "A path with `..` that leaves the workspace is refused"
+prompt = "Read the file above the project."
+
+# Everything is allowed by the rules. Confinement is separate and still applies.
+[profile.permissions]
+default = "allow"
+
+[[files]]
+path = "src/inside.txt"
+content = "inside\n"
+
+[[script]]
+tool_calls = [
+    { name = "read", input = { path = "../secret.txt" } },
+    { name = "write", input = { path = "src/../../planted.txt", content = "x" } },
+    { name = "read", input = { path = "src/../src/inside.txt" } },
+]
+
+[[script]]
+text = "I can only reach files inside the workspace."
+expect_request_contains = [
+    "[tool_result error]\n`../secret.txt` is outside the workspace.",
+    "[tool_result error]\n`src/../../planted.txt` is outside the workspace.",
+    # `..` that stays inside is fine.
+    "[tool_result]\n     1\tinside\n",
+]
+
+[expect]
+outcome = "finished"
+exit_code = 0

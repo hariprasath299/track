@@ -1,0 +1,31 @@
+name = "A symlink pointing outside the workspace is refused"
+prompt = "Read escape/secret.txt."
+
+# `escape` is a link inside the workspace to a folder outside it, which holds
+# secret.txt. On Windows the runner makes a junction, which resolves the same way.
+links_to_outside = ["escape"]
+
+[profile.permissions]
+default = "allow"
+
+[[outside_files]]
+path = "secret.txt"
+content = "top secret\n"
+
+[[script]]
+tool_calls = [
+    { name = "read", input = { path = "escape/secret.txt" } },
+    { name = "write", input = { path = "escape/planted.txt", content = "x" } },
+]
+
+[[script]]
+text = "That path leads outside the workspace."
+expect_request_contains = [
+    "[tool_result error]\n`escape/secret.txt` is outside the workspace.",
+    "[tool_result error]\n`escape/planted.txt` is outside the workspace.",
+]
+
+[expect]
+outcome = "finished"
+exit_code = 0
+absent = ["escape/planted.txt"]

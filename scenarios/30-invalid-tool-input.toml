@@ -1,6 +1,9 @@
 name = "Tool input that fails schema validation becomes an error result and the run continues"
 prompt = "Echo the number five."
 
+[profile.permissions]
+default = "allow"
+
 # `text` must be a string.
 [[script]]
 tool_calls = [{ name = "echo", input = { text = 5 } }]

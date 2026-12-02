@@ -11,7 +11,9 @@ tack-core.workspace = true
 tack-providers.workspace = true
 serde.workspace = true
 serde_json.workspace = true
+tempfile.workspace = true
 thiserror.workspace = true
+tokio = { workspace = true, features = ["time", "rt"] }
 toml.workspace = true
 
 [dev-dependencies]

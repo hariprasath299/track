@@ -4,6 +4,9 @@ prompt = "Keep echoing."
 [profile.loop]
 max_turns = 2
 
+[profile.permissions]
+default = "allow"
+
 # The model asks for a tool every time, so it never finishes on its own.
 # The third step must never be reached.
 [[script]]

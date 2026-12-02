@@ -22,6 +22,10 @@ async fn scenario_suite() {
     for path in &paths {
         let file = path.file_name().unwrap().to_string_lossy();
         let problems = match tack_testkit::load(path) {
+            Ok(scenario) if !scenario.runs_here() => {
+                println!("skip  {file} (written for another platform)");
+                continue;
+            }
             Ok(scenario) => tack_testkit::run(&scenario).await,
             Err(error) => vec![error.to_string()],
         };

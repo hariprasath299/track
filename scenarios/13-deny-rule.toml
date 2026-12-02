@@ -1,0 +1,29 @@
+name = "A deny rule blocks a tool and the model is told"
+prompt = "Create forbidden.txt."
+
+[profile.permissions]
+default = "allow"
+
+[[profile.permissions.rules]]
+tool = "write"
+action = "deny"
+
+[[script]]
+tool_calls = [{ name = "write", input = { path = "forbidden.txt", content = "x" } }]
+
+[[script]]
+text = "I am not allowed to write files here."
+expect_request_contains = [
+    "[tool_result error]\nPermission denied: a rule in the profile forbids this call to `write`.",
+]
+
+[expect]
+outcome = "finished"
+exit_code = 0
+# A rule decides without asking anyone, so there is no permission_requested.
+events = [
+    "tool_started", "tool_finished", "turn_finished",
+    "text_delta", "turn_finished",
+    "run_finished",
+]
+absent = ["forbidden.txt"]

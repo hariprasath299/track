@@ -1,0 +1,32 @@
+name = "Edit with a non-unique match fails, and the model recovers with a longer match"
+prompt = "Set b to 2."
+
+[profile.permissions]
+default = "allow"
+
+[[files]]
+path = "values.txt"
+content = "a = 1\nb = 1\n"
+
+[[script]]
+tool_calls = [{ name = "read", input = { path = "values.txt" } }]
+
+# "1" appears twice, so this edit must be refused and change nothing.
+[[script]]
+tool_calls = [{ name = "edit", input = { path = "values.txt", old_string = "1", new_string = "2" } }]
+
+[[script]]
+tool_calls = [{ name = "edit", input = { path = "values.txt", old_string = "b = 1", new_string = "b = 2" } }]
+expect_request_contains = ["[tool_result error]\n`old_string` matches 2 places in `values.txt`."]
+
+[[script]]
+text = "Done."
+expect_request_contains = ["[tool_result]\nEdited `values.txt`: replaced 1 place."]
+
+[expect]
+outcome = "finished"
+exit_code = 0
+
+[[expect.files]]
+path = "values.txt"
+content = "a = 1\nb = 2\n"

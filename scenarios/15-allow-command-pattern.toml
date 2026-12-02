@@ -1,0 +1,32 @@
+name = "An allow rule with a command pattern permits a matching command and not a near miss"
+prompt = "Run both commands."
+
+# default stays "ask", which is denied because nobody is there to answer.
+[[profile.permissions.rules]]
+tool = "shell"
+command = "echo ok*"
+action = "allow"
+
+[[script]]
+tool_calls = [
+    { name = "shell", input = { command = "echo ok-then" } },
+    { name = "shell", input = { command = "echo oh-no" } },
+]
+
+[[script]]
+text = "The first ran and the second was refused."
+expect_request_contains = [
+    "[tool_result]\nok-then\nExit code: 0",
+    "[tool_result error]\nPermission denied: this call to `shell` needed the user's approval",
+]
+
+[expect]
+outcome = "finished"
+exit_code = 0
+events = [
+    "tool_started", "tool_finished",
+    "tool_started", "permission_requested", "tool_finished",
+    "turn_finished",
+    "text_delta", "turn_finished",
+    "run_finished",
+]

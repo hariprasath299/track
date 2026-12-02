@@ -1,0 +1,23 @@
+name = "Cancellation during a running tool kills the tool and ends the turn (windows)"
+prompt = "Run the slow command."
+platform = "windows"
+cancel_after_ms = 1000
+
+[profile.permissions]
+default = "allow"
+
+# PowerShell starts `cmd`, which waits about three seconds (ping) and then writes late.txt.
+# The user cancels after one second. The file's absence proves the command
+# and its child were killed. The second step must never be reached.
+[[script]]
+tool_calls = [{ name = "shell", input = { command = "cmd /c \"ping -n 4 127.0.0.1 >NUL & echo late>late.txt\"" } }]
+
+[[script]]
+error = "the model was called again after the cancellation"
+
+[expect]
+outcome = "cancelled"
+exit_code = 3
+events = ["tool_started", "tool_finished", "turn_finished", "run_finished"]
+absent = ["late.txt"]
+settle_ms = 4000

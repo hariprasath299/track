@@ -1,0 +1,32 @@
+name = "Edit of a file not read in this session is rejected"
+prompt = "Rename the title."
+
+[profile.permissions]
+default = "allow"
+
+[[files]]
+path = "page.txt"
+content = "title = Old\n"
+
+# The model edits from memory without reading first.
+[[script]]
+tool_calls = [{ name = "edit", input = { path = "page.txt", old_string = "Old", new_string = "New" } }]
+
+[[script]]
+tool_calls = [{ name = "read", input = { path = "page.txt" } }]
+expect_request_contains = ["[tool_result error]\n`page.txt` has not been read in this session."]
+
+[[script]]
+tool_calls = [{ name = "edit", input = { path = "page.txt", old_string = "Old", new_string = "New" } }]
+
+[[script]]
+text = "Done."
+expect_request_contains = ["[tool_result]\nEdited `page.txt`: replaced 1 place."]
+
+[expect]
+outcome = "finished"
+exit_code = 0
+
+[[expect.files]]
+path = "page.txt"
+content = "title = New\n"

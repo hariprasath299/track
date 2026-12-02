@@ -1,0 +1,22 @@
+name = "`ask` in headless mode is denied"
+prompt = "Create needs-approval.txt."
+
+# No permissions table: the default is "ask", and nobody is there to answer.
+[[script]]
+tool_calls = [{ name = "write", input = { path = "needs-approval.txt", content = "x" } }]
+
+[[script]]
+text = "I need approval to write files."
+expect_request_contains = [
+    "[tool_result error]\nPermission denied: this call to `write` needed the user's approval and did not get it.",
+]
+
+[expect]
+outcome = "finished"
+exit_code = 0
+events = [
+    "tool_started", "permission_requested", "tool_finished", "turn_finished",
+    "text_delta", "turn_finished",
+    "run_finished",
+]
+absent = ["needs-approval.txt"]

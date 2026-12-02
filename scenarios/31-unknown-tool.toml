@@ -1,13 +1,16 @@
 name = "A request for an unknown tool becomes an error result and the run continues"
 prompt = "Teleport me."
 
+[profile.permissions]
+default = "allow"
+
 [[script]]
 tool_calls = [{ name = "teleport", input = { to = "the moon" } }]
 
 [[script]]
 text = "I cannot do that with the tools I have."
 expect_request_contains = [
-    "[tool_result error]\nThere is no tool named `teleport`. Available tools: echo.",
+    "[tool_result error]\nThere is no tool named `teleport`. Available tools: read, write, edit,",
 ]
 
 [expect]

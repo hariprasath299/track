@@ -1,7 +1,13 @@
-# A two-step script: an unknown tool call, then a text answer.
+# A three-step script: read a file (allowed), try to write one (needs
+# approval, which headless mode cannot give), then answer.
 [[script]]
-text = "Let me check."
-tool_calls = [{ name = "echo", input = { text = "hi" } }]
+text = "Let me look."
+tool_calls = [{ name = "read", input = { path = "notes.txt" } }]
 
 [[script]]
-text = "Hello from the script."
+tool_calls = [{ name = "write", input = { path = "copy.txt", content = "copy" } }]
+expect_request_contains = ["[tool_result]\n     1\thello\n"]
+
+[[script]]
+text = "The notes say hello."
+expect_request_contains = ["Permission denied"]

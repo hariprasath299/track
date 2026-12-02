@@ -1,0 +1,16 @@
+name = "Non-zero exit code is reported to the model"
+prompt = "Run the failing command."
+
+[profile.permissions]
+default = "allow"
+
+[[script]]
+tool_calls = [{ name = "shell", input = { command = "exit 3" } }]
+
+[[script]]
+text = "The command failed with exit code 3."
+expect_request_contains = ["[tool_result error]\nExit code: 3"]
+
+[expect]
+outcome = "finished"
+exit_code = 0

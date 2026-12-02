@@ -4,12 +4,17 @@
 //! custom tools from a profile, and test tools all implement [`Tool`]. How a
 //! call is checked and run is in [`crate::pipeline`].
 
+use std::collections::HashMap;
 use std::future::Future;
+use std::path::PathBuf;
 use std::pin::Pin;
 
 use serde_json::Value;
 
 use crate::model::ToolDefinition;
+use crate::tools::shell::ShellSettings;
+use crate::tools::todo::TodoItem;
+use crate::workspace::Workspace;
 
 /// A boxed future, so an async method can be called through `dyn Tool`.
 pub type BoxFuture<'a, T> = Pin<Box<dyn Future<Output = T> + Send + 'a>>;
@@ -41,6 +46,52 @@ impl ToolOutput {
     }
 }
 
+/// `Ok` is a successful result and `Err` a failed one. Tools are written as
+/// functions returning this, so they can use `?`.
+impl From<Result<String, String>> for ToolOutput {
+    fn from(result: Result<String, String>) -> Self {
+        match result {
+            Ok(content) => Self::ok(content),
+            Err(content) => Self::error(content),
+        }
+    }
+}
+
+/// What tools share during a session: where they work, their settings, and
+/// the state that outlives one call. The agent owns it and lends it to one
+/// tool at a time, so tools need no locks.
+#[derive(Debug)]
+pub struct ToolContext {
+    /// The folder file tools are confined to.
+    pub workspace: Workspace,
+    /// Settings of the shell tool.
+    pub shell: ShellSettings,
+    /// The program the shell tool runs, with `auto` settled for this machine.
+    pub shell_program: &'static str,
+    /// The size limit for one tool's output.
+    pub max_output_bytes: usize,
+    /// Files the model has seen in this session, with a hash of the content
+    /// it saw. `edit` refuses a file that is missing here or whose content on
+    /// disk no longer matches.
+    pub files_seen: HashMap<PathBuf, u64>,
+    /// The task list, as last set by the `todo` tool.
+    pub todos: Vec<TodoItem>,
+}
+
+impl ToolContext {
+    /// A context for a new session.
+    pub fn new(workspace: Workspace, shell: ShellSettings, max_output_bytes: usize) -> Self {
+        Self {
+            workspace,
+            shell_program: shell.shell.program(),
+            shell,
+            max_output_bytes,
+            files_seen: HashMap::new(),
+            todos: Vec::new(),
+        }
+    }
+}
+
 /// Something the model can ask the agent to do.
 pub trait Tool: Send + Sync {
     /// The name the model calls the tool by.
@@ -55,7 +106,7 @@ pub trait Tool: Send + Sync {
     /// Runs the tool. `input` has already passed the schema. A failure is
     /// returned as [`ToolOutput::error`], never as a panic. The future may be
     /// dropped before it finishes if the user cancels.
-    fn run(&self, input: Value) -> BoxFuture<'_, ToolOutput>;
+    fn run<'a>(&'a self, input: Value, context: &'a mut ToolContext) -> BoxFuture<'a, ToolOutput>;
 }
 
 /// The tools available to an agent, in the order they were added.

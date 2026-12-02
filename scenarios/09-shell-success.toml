@@ -1,0 +1,17 @@
+name = "Shell command succeeds"
+prompt = "Say hello from the shell."
+
+[profile.permissions]
+default = "allow"
+
+# `echo hello` means the same in bash, sh, and PowerShell.
+[[script]]
+tool_calls = [{ name = "shell", input = { command = "echo hello" } }]
+
+[[script]]
+text = "The shell said hello."
+expect_request_contains = ["[tool_result]\nhello\nExit code: 0"]
+
+[expect]
+outcome = "finished"
+exit_code = 0

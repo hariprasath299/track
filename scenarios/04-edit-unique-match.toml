@@ -1,0 +1,27 @@
+name = "Edit with a unique match"
+prompt = "Switch the mode to slow."
+
+[profile.permissions]
+default = "allow"
+
+[[files]]
+path = "config.txt"
+content = "name = demo\nmode = fast\n"
+
+[[script]]
+tool_calls = [{ name = "read", input = { path = "config.txt" } }]
+
+[[script]]
+tool_calls = [{ name = "edit", input = { path = "config.txt", old_string = "mode = fast", new_string = "mode = slow" } }]
+
+[[script]]
+text = "Done."
+expect_request_contains = ["[tool_result]\nEdited `config.txt`: replaced 1 place."]
+
+[expect]
+outcome = "finished"
+exit_code = 0
+
+[[expect.files]]
+path = "config.txt"
+content = "name = demo\nmode = slow\n"

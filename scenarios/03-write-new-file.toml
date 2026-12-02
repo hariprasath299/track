@@ -1,0 +1,21 @@
+name = "Write a new file"
+prompt = "Create out/hello.txt."
+
+[profile.permissions]
+default = "allow"
+
+# The folder `out` does not exist yet.
+[[script]]
+tool_calls = [{ name = "write", input = { path = "out/hello.txt", content = "hello\n" } }]
+
+[[script]]
+text = "Created."
+expect_request_contains = ["[tool_result]\nCreated `out/hello.txt` (6 bytes)."]
+
+[expect]
+outcome = "finished"
+exit_code = 0
+
+[[expect.files]]
+path = "out/hello.txt"
+content = "hello\n"

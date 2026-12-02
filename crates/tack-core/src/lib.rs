@@ -7,15 +7,22 @@
 //! Reading order: [`message`] (the conversation format), [`model`] (what goes
 //! to and comes from a provider), [`event`] (what a front end sees), [`tool`]
 //! and [`pipeline`] (how a tool call is handled), then [`agent`] (the loop that
-//! ties them together).
+//! ties them together). After that: [`tools`] (the built-in tools),
+//! [`workspace`] (confinement), and [`permission`] (allow, ask, deny).
 
 #![forbid(unsafe_code)]
 
 pub mod agent;
 pub mod cancel;
+pub mod environment;
 pub mod event;
 pub mod message;
 pub mod model;
+pub mod output;
+pub mod permission;
 pub mod pipeline;
+pub mod process;
 pub mod schema;
 pub mod tool;
+pub mod tools;
+pub mod workspace;

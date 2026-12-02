@@ -1,0 +1,25 @@
+name = "Read a file"
+prompt = "What is in notes.txt?"
+
+[profile.permissions]
+default = "allow"
+
+[[files]]
+path = "notes.txt"
+content = "alpha\nbeta\n"
+
+[[script]]
+tool_calls = [{ name = "read", input = { path = "notes.txt" } }]
+
+[[script]]
+text = "It has two lines: alpha and beta."
+expect_request_contains = ["[tool_result]\n     1\talpha\n     2\tbeta\n"]
+
+[expect]
+outcome = "finished"
+exit_code = 0
+events = [
+    "tool_started", "tool_finished", "turn_finished",
+    "text_delta", "turn_finished",
+    "run_finished",
+]
