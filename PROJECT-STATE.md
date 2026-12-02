@@ -1,13 +1,13 @@
 # tack: project state
 
-Last updated: 2026-12-03 by session 1 (v0.1.1: trust fix and two improvements, waiting on CI)
+Last updated: 2026-12-03 by session 1 (v0.1.1 tagged; Phase 9 is blocked on an API key)
 
 ## Current phase
 Complete. Phases 0 to 8 are done. `v0.1.0` is tagged, and `v0.1.1` follows it
 (see RELEASE-NOTES.md).
 
-Phase 9 (the live API check) is optional and has NOT been started. Do not
-start it unless the owner asks.
+Phase 9 (the live API check) has NOT been run. The owner has asked for it,
+but it needs an API key that is not set (see "In progress").
 
 ## Phase checklist
 - [x] Phase 0: scaffold and CI
@@ -22,22 +22,16 @@ start it unless the owner asks.
 - [ ] Phase 9: live API check (optional, only when the owner asks)
 
 ## In progress
-v0.1.1 is done locally on Windows and is waiting on CI. Next concrete step:
-push, check the CI run, then tag `v0.1.1` (with `git tag --cleanup=verbatim`,
-so the headings of the release notes survive) and push the tag.
+Nothing. `v0.1.1` is tagged: after `v0.1.0` the owner asked for every fix
+worth making, and those are in it (see RELEASE-NOTES.md and DECISIONS.md).
 
-After v0.1.0 the owner asked for every fix worth making, and then the next
-step. Done:
-- [x] An untrusted project can no longer loosen permissions (DECISIONS.md)
-- [x] The interface measures text in terminal columns
-- [x] Recording of provider response bodies, and `docs/LIVE-CHECK.md`
-- [ ] CI green, tag `v0.1.1`
-
-The next step after that is Phase 9, the live API check. **It is blocked**:
-it needs an API key, and none is set on this machine (checked 2026-12-03:
-no Anthropic, OpenAI, or other model key in the environment, and no local
-model server installed). Everything that can be prepared without a key is
-in `docs/LIVE-CHECK.md`. When a key is set, start there.
+Next concrete step: Phase 9, the live API check. The owner has asked for the
+next step, so it may be started. **It is blocked on an API key**: none is set
+on this machine (checked 2026-12-03: no Anthropic, OpenAI, or other model
+key in the environment, and no local model server installed). Everything
+that can be prepared without a key is done: `TACK_RECORD_STREAMS` records
+what a provider sends, and `docs/LIVE-CHECK.md` is the procedure. When a key
+is set, start there.
 
 ## Scenario status
 Passing (Windows and Linux, CI): 1 to 40
@@ -88,6 +82,17 @@ files, `x1-...` and `x2-...`, are not among the forty (see DECISIONS.md).
 - The message of the `v0.1.0` tag lost its two heading lines, which git removed as comments. The text is whole in RELEASE-NOTES.md.
 
 ## Last gate result
+v0.1.1, 2026-12-03. Passed. Not a phase gate: the same checks, run for the
+changes made after `v0.1.0`.
+
+Local (Windows 11, Rust 1.100.1): format clean, clippy clean, 123 tests
+passed, 0 failed, 0 ignored, release build succeeds.
+
+CI, commit d4b77fe: https://github.com/hariprasath299/track/actions/runs/46936555254
+(all three jobs green). The tagged commit is the one after it, and changes
+only this file.
+
+### The Phase 8 gate
 Phase 8, 2026-12-03. Passed. This is the final gate.
 - The full scenario suite (1 to 40) and all other tests pass in CI on Windows and Linux.
 - The macOS build passes, debug and release.
